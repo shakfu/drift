@@ -10,6 +10,36 @@ pre-1.0 and unreleased; everything below is development toward the first release
 
 ### Added
 
+Flight — the inbound corridor
+
+- **The journey.** The station now sits `STATION_DISTANCE` (12 km) down a corridor
+  from the witchpoint you arrive at, instead of 70 units away. A crossing is ~20 s
+  on the torus drive and ~90 s on engines. This is not a new feature so much as the
+  activation of several existing ones: the contact scanner, the station compass, the
+  torus drive and mass-lock all had nothing to do in a 150-unit arena where the
+  whole system was two seconds wide.
+- **Proximity mass-lock.** The torus drive is now dropped by a hostile *or the
+  station* inside `MASS_LOCK_RANGE` — deliberately equal to `RADAR_RANGE`, so the
+  rule reads as "a contact on the scanner means no torus". It previously triggered
+  on any hostile anywhere in the system, which was harmless in the old arena but
+  would have forbidden the drive outright over a corridor this long. Locking on the
+  station also means you decelerate into the dock rather than arriving at 620 u/s.
+- **The torus drive is free.** It was burning 0.6 fuel/s from a 7.0 tank — under 12
+  seconds of cruise, nowhere near a corridor crossing. That conflated Oolite's torus
+  drive (free, mass-locked) with its fuel injectors (a separate fuel-burning combat
+  boost); injectors return as a purchase once equipment exists.
+- **Agents are strung out along the lane** (`corridor_pos`), so an inbound cruise
+  meets pirates one at a time and each interdiction drops you out of torus — the
+  crossing is a gauntlet rather than a commute. Hostiles and navy beyond
+  `ENGAGE_RANGE` hold their stretch of the lane instead of converging on the player
+  and collapsing the gauntlet into one clump.
+- Scene rescaled for the corridor: camera far plane raised from Bevy's 1000-unit
+  default (which would have clipped the station, planet and star out of existence),
+  the planet enlarged and placed just beyond the station so the dock silhouettes
+  against it, the star moved to a true backdrop distance, and the starfield pushed
+  from 900 to 160 km — it previously sat *inside* the play area. HUD gained a
+  distance-to-station readout and a torus / mass-lock state line.
+
 Core simulation
 
 - Deterministic, headless economy core: a single seeded RNG drives a discrete tick

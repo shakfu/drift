@@ -1,14 +1,28 @@
-.PHONY: test run play client observe server validate inspect fmt lint check build clean
+.PHONY: test run play client observe server validate inspect fmt lint check check-gui lint-gui build clean
 
 # CLAUDE.md hard requirement: `make test` runs the full suite.
-test:
+#
+# The Bevy flight client is gated behind the `gui` feature and its binary declares
+# `required-features = ["gui"]`, so a plain `--workspace` build skips the entire
+# game and reports success. `check-gui` is therefore a prerequisite of `test`:
+# without it the largest single source file in the repository has no compile
+# coverage at all. See REVIEW.md section 6.1.
+test: check-gui
 	cargo test --workspace
 
 build:
 	cargo build --workspace
 
-check:
+check: check-gui
 	cargo check --workspace --all-targets
+
+# Compile the feature-gated Bevy client (the game itself). Needs the Bevy Linux
+# system deps: libudev-dev, libasound2-dev, libwayland-dev, libxkbcommon-dev, libx11-dev.
+check-gui:
+	cargo check -p drift-flight --features gui --all-targets
+
+lint-gui:
+	cargo clippy -p drift-flight --features gui --all-targets -- -D warnings
 
 # Shared content/scenario inputs. Override on any target, e.g.:
 #   make play SCENARIO=scenarios/frontier.ron
@@ -27,8 +41,10 @@ TICKS ?= 2000
 run:
 	cargo run -p drift-cli -- run --mods $(MODS) --scenario $(SCENARIO) --ticks $(TICKS) --seed $(SEED)
 
-# Play the real-time flight game (Bevy). Fly your trader around its star system:
-# W/S thrust, arrows pitch/yaw, Q/E roll, 1-9 jump. Requires the `gui` feature.
+# Play the real-time flight game (Bevy). Fly your trader in from the witchpoint to
+# the station: arrows roll/pitch, ,/. yaw, W/S throttle, X stop, J torus drive,
+# A fire, T lock, Tab weapon, M missile, E ECM, Space dock, 1-9 jump.
+# Requires the `gui` feature.
 play:
 	cargo run -p drift-flight --features gui -- $(SCENARIO) $(MODS)
 
@@ -48,7 +64,7 @@ server:
 fmt:
 	cargo fmt --all
 
-lint:
+lint: lint-gui
 	cargo clippy --workspace --all-targets -- -D warnings
 
 clean:

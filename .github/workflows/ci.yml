@@ -21,9 +21,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # System libraries the graphical client (eframe/egui) links against when
-      # the workspace is built. The headless simulation crates need none of these,
-      # but `make test` / `make lint` build the whole workspace.
+      # System libraries the graphical clients link against. The first block is
+      # eframe/egui (`drift-client`); the second is Bevy (`drift-flight` under the
+      # `gui` feature), which `make check-gui` now builds as a prerequisite of both
+      # `make test` and `make lint`. Without libudev/libasound the Bevy build fails
+      # at pkg-config before it compiles a line.
       - name: Install GUI build dependencies
         run: |
           sudo apt-get update
@@ -33,7 +35,11 @@ jobs:
             libxcb-shape0-dev \
             libxcb-xfixes0-dev \
             libxkbcommon-dev \
-            libssl-dev
+            libssl-dev \
+            libudev-dev \
+            libasound2-dev \
+            libwayland-dev \
+            libx11-dev
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -44,7 +50,9 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       # The CLAUDE.md hard requirement and the Makefile's own contract: the full
-      # suite must pass, and clippy must be warning-free.
+      # suite must pass, and clippy must be warning-free. Both targets now also
+      # compile the feature-gated Bevy client, so the game itself cannot regress
+      # unnoticed (it previously had no compile coverage in CI at all).
       - name: Lint (cargo clippy -D warnings)
         run: make lint
 

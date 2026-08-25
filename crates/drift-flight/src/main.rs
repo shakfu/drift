@@ -71,8 +71,13 @@ const PLAYER_MISSILES: u32 = 4;
 const MISSILE_COOLDOWN: f32 = 0.6;
 const ECM_COOLDOWN: f32 = 2.5;
 
-/// Torus-drive / fuel-injector cruise speed while engaged (world units / s) — a
-/// fast hop to the station, disabled by mass-lock (any hostile present).
+/// Torus-drive cruise speed while engaged (world units / s) — the way you cross
+/// the inbound corridor, dropped by mass-lock near a hostile or the station.
+///
+/// This is Oolite's *torus drive*, which is free; Oolite's *fuel injectors* (a
+/// separate, fuel-burning combat boost) are a later purchase once equipment
+/// exists. The two were conflated here, which made the drive cost 0.6 fuel/s out
+/// of a 7.0 tank — under 12 seconds of cruise, far short of a corridor crossing.
 const INJECTOR_SPEED: f32 = 620.0;
 
 /// How close the player must fly to a cargo canister to scoop it, and how long a
@@ -93,10 +98,43 @@ const RADAR_BLIPS: usize = 24;
 /// The player this client controls.
 const PLAYER: PlayerId = PlayerId(0);
 
-/// Where the station sits in each system's local space, and how close you must fly
-/// to dock with it.
-const STATION_POS: Vec3 = Vec3::new(0.0, 0.0, -70.0);
+/// How far the station sits from the witchpoint you arrive at: the length of the
+/// inbound corridor, in world units.
+///
+/// This is *the* pacing constant of a system visit. At [`INJECTOR_SPEED`] the
+/// crossing is roughly 20 seconds; on engines alone (`flight::MAX_SPEED`, 140
+/// u/s) it is about 90. That stretch is the whole point — it is where the
+/// scanner, the compass, the torus drive and mass-lock finally do something, and
+/// where pirates get to interdict you on the way in. Tune this first after a
+/// playtest: everything about the pacing of an arrival follows from it.
+const STATION_DISTANCE: f32 = 12_000.0;
+
+/// Where the station sits in each system's local space (straight down the
+/// corridor from the witchpoint), and how close you must fly to dock with it.
+const STATION_POS: Vec3 = Vec3::new(0.0, 0.0, -STATION_DISTANCE);
 const DOCK_RANGE: f32 = 20.0;
+
+/// Range at which a hostile — or the station itself — mass-locks the torus drive
+/// and drops you back to engine speed.
+///
+/// Deliberately equal to [`RADAR_RANGE`], so the rule the pilot has to learn is a
+/// single legible one: *if there is a contact on your scanner, you cannot torus.*
+/// Previously mass-lock triggered on any hostile anywhere in the system, which
+/// was harmless in a 150-unit arena but would forbid the drive outright over a
+/// corridor this long.
+const MASS_LOCK_RANGE: f32 = RADAR_RANGE;
+
+/// The planet the station keeps station over: a large body just beyond the dock,
+/// so the inbound corridor has something to aim at and the station silhouettes
+/// against it on the approach.
+const PLANET_RADIUS: f32 = 900.0;
+const PLANET_POS: Vec3 = Vec3::new(0.0, -400.0, -STATION_DISTANCE - 2_600.0);
+
+/// How far a hostile will come to meet you. Beyond this it holds its station in
+/// the lane instead of beelining across the whole corridor — otherwise every
+/// pirate in the system converges on the player within a minute and the gauntlet
+/// collapses back into one clump.
+const ENGAGE_RANGE: f32 = 1_200.0;
 
 /// Cockpit interaction state: whether the player is docked at the station, and the
 /// market cursor / trade quantity used while docked.
@@ -330,6 +368,11 @@ struct Throttle(FlightThrottle);
 /// `fly` for the HUD's roll and pitch indicators to read.
 #[derive(Resource, Default)]
 struct FlightInput {
+    /// Whether the torus drive is engaged this frame.
+    torus: bool,
+    /// Whether a hostile or the station is inside [`MASS_LOCK_RANGE`], which
+    /// forbids the torus drive.
+    mass_locked: bool,
     roll: f32,
     pitch: f32,
 }
@@ -644,16 +687,28 @@ fn setup(
         Camera3d::default(),
         Camera { hdr: true, ..default() },
         Bloom::NATURAL,
+        // Bevy's default perspective far plane is 1000 units — less than a tenth
+        // of the corridor — which would clip the station, the planet and the star
+        // out of existence. Push it past the backdrop. `near` is raised off the
+        // 0.1 default to keep depth precision sane over that range; the chase
+        // camera sits ~15 units back, so nothing of the player's own ship clips.
+        Projection::from(PerspectiveProjection {
+            near: 1.0,
+            far: 400_000.0,
+            ..default()
+        }),
         Transform::from_xyz(0.0, 4.0, 16.0).looking_at(Vec3::ZERO, Vec3::Y),
         ChaseCamera,
     ));
 
     // A star ahead (with its light) and a reference planet — colours/scale are
     // re-flavoured per system on arrival (see `apply_flavour`).
-    let star_pos = Vec3::new(0.0, 0.0, -320.0);
+    // Both are backdrop for a 12 km corridor now, so they sit far beyond the
+    // station and are sized to read at that distance rather than at 300 units.
+    let star_pos = Vec3::new(0.0, 0.0, -90_000.0);
     let star = commands
         .spawn((
-            Mesh3d(meshes.add(Sphere::new(45.0))),
+            Mesh3d(meshes.add(Sphere::new(2_600.0))),
             MeshMaterial3d(materials.add(StandardMaterial {
                 base_color: Color::srgb(1.0, 0.85, 0.4),
                 emissive: LinearRgba::rgb(3.0, 2.4, 1.0),
@@ -668,13 +723,13 @@ fn setup(
     ));
     let planet = commands
         .spawn((
-            Mesh3d(meshes.add(Sphere::new(30.0))),
+            Mesh3d(meshes.add(Sphere::new(PLANET_RADIUS))),
             MeshMaterial3d(materials.add(StandardMaterial {
                 base_color: Color::srgb(0.3, 0.45, 0.7),
                 ..default()
             })),
-            Transform::from_xyz(160.0, -20.0, -180.0),
-            Spin(0.05),
+            Transform::from_translation(PLANET_POS),
+            Spin(0.01),
         ))
         .id();
     commands.insert_resource(Scenery { star, planet, last: None });
@@ -724,14 +779,18 @@ fn setup(
         unlit: true,
         ..default()
     });
+    // Placed well beyond the corridor: at 900 units the field used to sit *inside*
+    // the play area, so flying 12 km down the lane would have swept straight
+    // through the sky. At 160 km the parallax over a whole crossing is under 8%,
+    // which reads as a fixed backdrop with a hint of depth.
     for (i, p) in starfield(650).into_iter().enumerate() {
         // Vary each star's size a little (deterministic per index) so the field
         // reads as depth rather than uniform dots.
-        let scale = 0.5 + hash01(i as u32 ^ 0x1234_5678) * 1.3;
+        let scale = (0.5 + hash01(i as u32 ^ 0x1234_5678) * 1.3) * 260.0;
         commands.spawn((
             Mesh3d(star_mesh.clone()),
             MeshMaterial3d(star_mat.clone()),
-            Transform::from_translation(p * 900.0).with_scale(Vec3::splat(scale)),
+            Transform::from_translation(p * 160_000.0).with_scale(Vec3::splat(scale)),
         ));
     }
 
@@ -1189,7 +1248,7 @@ fn refresh_agents(
             commands.spawn((
                 Mesh3d(mesh),
                 MeshMaterial3d(material),
-                Transform::from_translation(agent_pos(t.id.0)),
+                Transform::from_translation(corridor_pos(t.id.0)),
                 AgentShip,
             ));
         }
@@ -1206,11 +1265,12 @@ fn system_flavour(sys: SystemId) -> (Color, f32, Color, Vec3) {
     let star_scale = 0.8 + (h / 360 % 5) as f32 * 0.16;
     let planet = Color::hsl((hue + 150.0) % 360.0, 0.5, 0.5);
     let side = if h.is_multiple_of(2) { 1.0 } else { -1.0 };
-    let planet_pos = Vec3::new(
-        side * 150.0,
-        -20.0 + (h / 7 % 4) as f32 * 14.0,
-        -170.0 - (h / 11 % 3) as f32 * 40.0,
-    );
+    let planet_pos = PLANET_POS
+        + Vec3::new(
+            side * 700.0,
+            (h / 7 % 4) as f32 * 260.0,
+            -((h / 11 % 3) as f32) * 900.0,
+        );
     (star, star_scale, planet, planet_pos)
 }
 
@@ -1325,12 +1385,12 @@ fn manage_hostiles(
             let e = commands
                 .spawn((
                     Hostile(p.id),
-                    Flight(Ship { position: agent_pos(p.id.0), ..default() }),
+                    Flight(Ship { position: corridor_pos(p.id.0), ..default() }),
                     Combat(Health::new(40.0, 20.0, 1.0)),
                     FireCooldown(1.0 + (p.id.0 % 5) as f32 * 0.2),
                     // Staggered first missile so a wing doesn't volley together.
                     MissileBay(6.0 + (p.id.0 % 7) as f32 * 1.5),
-                    Transform::default(),
+                    Transform::from_translation(corridor_pos(p.id.0)),
                     Visibility::default(),
                 ))
                 .id();
@@ -1370,10 +1430,10 @@ fn manage_allies(
             let e = commands
                 .spawn((
                     Ally(p.id),
-                    Flight(Ship { position: agent_pos(p.id.0), ..default() }),
+                    Flight(Ship { position: corridor_pos(p.id.0), ..default() }),
                     Combat(Health::new(55.0, 30.0, 1.5)),
                     FireCooldown(0.8 + (p.id.0 % 5) as f32 * 0.2),
-                    Transform::from_translation(agent_pos(p.id.0)),
+                    Transform::from_translation(corridor_pos(p.id.0)),
                     Visibility::default(),
                 ))
                 .id();
@@ -1413,6 +1473,16 @@ fn hostile_ai(
             .expect("enemies is non-empty");
         let to = target - flight.0.position;
         let dist = to.length();
+        // Too far to care: hold position in the lane rather than swimming across
+        // the whole corridor. Without this every pirate in the system converges on
+        // the player inside a minute and the strung-out gauntlet that
+        // `corridor_pos` lays out collapses into a single clump.
+        if dist > ENGAGE_RANGE {
+            cd.0 -= dt;
+            tf.translation = flight.0.position;
+            tf.rotation = flight.0.rotation;
+            continue;
+        }
         if dist > 0.5 {
             // Face the player's lead point so the nose tracks where it will shoot.
             let aim = firing_solution(flight.0.position, PROJECTILE_SPEED, target, target_vel)
@@ -1460,7 +1530,6 @@ fn hostile_ai(
 /// range — the mirror of [`hostile_ai`], firing friendly (faction 0) bolts. With
 /// no hostiles present they simply hold station.
 #[allow(clippy::type_complexity)]
-#[allow(clippy::type_complexity)]
 fn ally_ai(
     time: Res<Time>,
     mut commands: Commands,
@@ -1502,6 +1571,13 @@ fn ally_ai(
             .expect("targets is non-empty");
         let to = target - flight.0.position;
         let dist = to.length();
+        // Patrol its own stretch of the lane rather than crossing the corridor
+        // (see the matching note in `hostile_ai`).
+        if dist > ENGAGE_RANGE {
+            tf.translation = flight.0.position;
+            tf.rotation = flight.0.rotation;
+            continue;
+        }
         if dist > 0.5 {
             let aim = firing_solution(flight.0.position, PROJECTILE_SPEED, target, target_vel)
                 .map(|s| s.aim)
@@ -2070,12 +2146,27 @@ fn animate_fragments(
     }
 }
 
-/// A stable scatter position for an agent, by id, in the local system space.
-fn agent_pos(id: u64) -> Vec3 {
+/// A stable position for an agent in the witchpoint -> station corridor, by id.
+///
+/// Agents are strung out *along* the lane rather than clustered at the arrival
+/// point, so an inbound cruise meets them one at a time — that is what turns the
+/// crossing into a gauntlet instead of a commute. Lateral offsets are kept well
+/// inside [`MASS_LOCK_RANGE`], so a raider near the axis genuinely drops you out
+/// of torus as you come past, and both ends of the lane are left clear (you never
+/// arrive on top of one, and the station's approach stays open).
+///
+/// Position is a pure function of the id, so agents hold still between frames and
+/// a fixed seed lays a system out identically every run.
+fn corridor_pos(id: u64) -> Vec3 {
+    // Distinct moduli, so the three components do not correlate into a lattice.
+    let t = 0.12 + (id % 17) as f32 / 17.0 * 0.74;
     let angle = (id % 24) as f32 / 24.0 * TAU;
-    let radius = 28.0 + (id % 4) as f32 * 16.0;
-    let height = ((id % 7) as f32 - 3.0) * 6.0;
-    Vec3::new(angle.cos() * radius, height, -30.0 - angle.sin() * radius)
+    let radius = 70.0 + (id % 5) as f32 * 60.0;
+    Vec3::new(
+        angle.cos() * radius,
+        ((id % 7) as f32 - 3.0) * 30.0,
+        -t * STATION_DISTANCE + angle.sin() * radius,
+    )
 }
 
 fn read_controls(keys: &ButtonInput<KeyCode>) -> Controls {
@@ -2116,7 +2207,7 @@ fn throttle_input(
     throttle.0.step(up, THROTTLE_RATE, time.delta_secs());
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn fly(
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
@@ -2124,9 +2215,8 @@ fn fly(
     pstate: Res<PlayerState>,
     throttle: Res<Throttle>,
     mut input: ResMut<FlightInput>,
-    mut fuel: ResMut<Fuel>,
-    hostiles: Query<(), With<Hostile>>,
-    mut q: Query<(&mut Flight, &mut Transform), With<PlayerShip>>,
+    hostiles: Query<&Transform, (With<Hostile>, Without<PlayerShip>)>,
+    mut q: Query<(&mut Flight, &mut Transform), (With<PlayerShip>, Without<Hostile>)>,
 ) {
     // Docked, or between systems (jumping / destroyed): the ship is parked.
     let frozen = cockpit.docked || pstate.system.is_none();
@@ -2138,18 +2228,33 @@ fn fly(
     input.pitch = controls.pitch;
     let dt = time.delta_secs();
 
-    // Torus drive / fuel injectors: a fast cruise while `J` is held, burning fuel.
-    // Mass-locked (disabled) whenever a hostile is present — no fleeing a fight.
-    let injectors =
-        !frozen && keys.pressed(KeyCode::KeyJ) && fuel.0 > 0.0 && hostiles.is_empty();
+    let held = !frozen && keys.pressed(KeyCode::KeyJ);
 
     for (mut flight, mut tf) in &mut q {
         flight.0.step(&controls, dt);
-        if injectors {
+
+        // Mass-lock: the torus drive cuts out near anything worth stopping for —
+        // a hostile (so the corridor is a gauntlet you cannot simply hold `J`
+        // through) or the station itself (so you decelerate into the dock instead
+        // of arriving at 620 u/s). Proximity, not mere presence: over a corridor
+        // this long, "any hostile in the system" would forbid the drive outright.
+        //
+        // The drive is free. That is Oolite's torus drive; its fuel-burning
+        // injectors are a separate combat boost, and become a purchase once
+        // equipment exists (see REVIEW.md P0.2).
+        let lock_sq = MASS_LOCK_RANGE * MASS_LOCK_RANGE;
+        let mass_locked = flight.0.position.distance_squared(STATION_POS) < lock_sq
+            || hostiles
+                .iter()
+                .any(|h| flight.0.position.distance_squared(h.translation) < lock_sq);
+        let engaged = held && !mass_locked;
+        if engaged {
             let fwd = flight.0.forward();
             flight.0.position += fwd * INJECTOR_SPEED * dt;
-            fuel.0 = (fuel.0 - nav::INJECTOR_BURN * dt).max(0.0);
         }
+        input.torus = engaged;
+        input.mass_locked = mass_locked;
+
         tf.translation = flight.0.position;
         tf.rotation = flight.0.rotation;
     }
@@ -2304,6 +2409,7 @@ fn update_hud(
     sim: Res<Sim>,
     player: Res<PlayerState>,
     cockpit: Res<Cockpit>,
+    input: Res<FlightInput>,
     weapon: Res<PlayerWeapon>,
     missiles: Res<PlayerMissile>,
     ecm: Res<Ecm>,
@@ -2350,10 +2456,24 @@ fn update_hud(
         s += "\nUp/Down select   [ / ] qty   B buy   S sell   Space undock";
         s
     } else {
-        let near = ship
+        let range = ship
             .single()
-            .map(|(f, _)| f.0.position.distance(STATION_POS) < DOCK_RANGE)
-            .unwrap_or(false);
+            .map(|(f, _)| f.0.position.distance(STATION_POS))
+            .unwrap_or(0.0);
+        let near = range < DOCK_RANGE;
+        // The corridor is the trip; show how much of it is left.
+        let range_txt = if range >= 1000.0 {
+            format!("{:.1}k", range / 1000.0)
+        } else {
+            format!("{range:.0}")
+        };
+        let torus = if input.torus {
+            "ENGAGED"
+        } else if input.mass_locked {
+            "MASS-LOCKED"
+        } else {
+            "ready"
+        };
         let enemies = hostiles.iter().count();
         let friendlies = allies.iter().count();
         let wkind = if WEAPONS[weapon.0].beam {
@@ -2369,8 +2489,9 @@ fn update_hud(
         let status = rap.status().label();
         let bounty = if rap.bounty > 0 { format!("   bounty {}", rap.bounty) } else { String::new() };
         let mut s = format!(
-            "SYSTEM  {}   danger {:.2}\nCapital {} cr     CARGO {}/{}     HOSTILES {}   NAVY {}\nSTATUS  {}{}\nWEAPON  {} ({})  [Tab switch]\nMISSILES {}  [M] fire     ECM {}  [E]\n",
-            sd.name, sd.danger, capital, cargo_used, cargo_cap, enemies, friendlies, status, bounty,
+            "SYSTEM  {}   danger {:.2}\nSTATION {} away     TORUS {}  [J]\nCapital {} cr     CARGO {}/{}     HOSTILES {}   NAVY {}\nSTATUS  {}{}\nWEAPON  {} ({})  [Tab switch]\nMISSILES {}  [M] fire     ECM {}  [E]\n",
+            sd.name, sd.danger, range_txt, torus,
+            capital, cargo_used, cargo_cap, enemies, friendlies, status, bounty,
             WEAPONS[weapon.0].name, wkind, missiles.ammo, ecm_state
         );
         s += "\nJump to:\n";

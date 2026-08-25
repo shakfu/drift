@@ -7,6 +7,41 @@ Outstanding work for Drift. For rationale and sequencing see
 
 ## Near-term (highest leverage)
 
+See [REVIEW.md](REVIEW.md) for the reasoning behind the P0 ordering below.
+
+- [ ] **Playtest the inbound corridor on a display and tune it.** The layout
+      constants (`STATION_DISTANCE`, `MASS_LOCK_RANGE`, `ENGAGE_RANGE`,
+      `corridor_pos`'s spread) were chosen analytically, not from play. The
+      binary launches and runs clean, but nobody has yet flown the lane. Tune
+      `STATION_DISTANCE` first — all of the arrival pacing follows from it.
+- [ ] **P0.1 — Persistence.** Save on dock / load on start: the `Session`
+      snapshot plus cockpit state (fuel, ammo, bounty, equipment). `start_session`
+      currently hardcodes seed 42 / Lave / 5,000 cr every run, so no progression
+      mechanic can function until this lands. Smallest item, largest unlock.
+- [ ] **P0.2 — The equipment ratchet.** An `EquipmentDef` in `drift-data` loaded
+      from `mods/core/equipment/`, `Command::BuyEquipment`/`SellEquipment`, and a
+      station outfitter. Start the player with a pulse laser only; beam laser,
+      cannon, scatter, ECM, missiles, cargo bay, fuel scoop, docking computer and
+      injectors all become purchases, gated on the destination's tech level. Also
+      charge for refuel and rearm, which `dock_input` currently gives away free.
+- [ ] **P0.4 — Manual docking** through the rotating slot, with a failure state —
+      and then a docking computer worth buying. Deliberately *not* bundled with
+      the corridor change: tuning two unfamiliar difficulty curves at once tells
+      you nothing about either.
+- [ ] **P0.5 — Combat rating** on an exponential kill ladder, shown on the HUD
+      and persisted.
+- [ ] **P1.1 — Data-driven combat stats.** Build flight-layer `Health`, speed and
+      turn rate from `ShipDef.hull`/`ShipDef.combat` instead of the hardcoded
+      `Health::new(40.0, 20.0, 1.0)` every pirate currently shares. The data is
+      already loaded and validated; ships are data-driven in appearance only.
+- [ ] **P1.5 — Give the AI a survival instinct.** Break off below ~30% hull, run,
+      call for help, vary by ship class. Pair with routing NPC steering through
+      `Ship::step` so enemies carry inertia and can be out-flown, not just
+      out-shot (`hostile_ai`/`ally_ai` currently write position directly).
+- [ ] Correctness defects from REVIEW.md section 6.3: scooped cargo silently
+      destroyed when the hold is short; jump fuel debited before the command is
+      validated; `Command::DestroyedPirate` accepts a pirate anywhere in the
+      galaxy (a multiplayer authority gap, harmless single-player).
 - [ ] Verify `drift-client` renders on a real display — it is currently
       compile-checked and unit-tested only (no GUI in the dev sandbox).
 - [x] Graphical client: per-node **market panels** (click *any* system to show its
@@ -51,9 +86,25 @@ Outstanding work for Drift. For rationale and sequencing see
             flavour, spinning bodies, a jump flash.
       - [~] Cinematic jump transition; data-driven ship visuals (visuals **done** —
             `ShipDef.visual`; cinematic jump still open).
+      - [x] **The inbound corridor** (REVIEW.md P0.3). The station sits
+            `STATION_DISTANCE` (12 km) down a lane from the witchpoint you arrive
+            at, rather than 70 units away: ~20 s on the torus drive, ~90 s on
+            engines. Mass-lock became **proximity**-based (`MASS_LOCK_RANGE`, set
+            equal to `RADAR_RANGE`, and triggered by the station as well as by
+            hostiles) instead of "any hostile anywhere in the system", which would
+            have forbidden the drive outright over a lane this long. The torus
+            drive is now **free** — it was burning 0.6 fuel/s from a 7.0 tank,
+            conflating Oolite's torus drive with its fuel injectors; injectors
+            return as equipment. Agents are strung along the lane (`corridor_pos`)
+            and hold station beyond `ENGAGE_RANGE`, so the crossing is a gauntlet
+            met one contact at a time. Camera far plane, planet, star and
+            starfield rescaled for the new volume (the starfield previously sat
+            *inside* the play area). This activates the scanner, compass, torus
+            drive and mass-lock, all of which had nothing to do in the old
+            two-second arena.
 - [~] M3 — single-player real-time combat. Pirates in the current system spawn as
       live hostiles that steer toward the player and fire; the player fires bolts
-      (`F`); a tested `combat::Health` model (shield-then-hull) resolves hits;
+      (`A`); a tested `combat::Health` model (shield-then-hull) resolves hits;
       destroyed hostiles are removed and the player respawns on death. Client-side
       and authoritative for the player's fight.
       - [x] Report outcomes to the sim: `DestroyedPirate` (removes the pirate, pays
@@ -93,11 +144,16 @@ Outstanding work for Drift. For rationale and sequencing see
       - [x] Oolite-aligned controls, HUD, and 3-D objects (from the OoliteProject
             source). Controls: roll ←/→, pitch ↑/↓, yaw `,`/`.`, throttle W/S, fire
             A, target T. Objects (procedural, no external assets): a rotating
-            Coriolis cuboctahedron station with a docking slot; a **roster of the
-            main Oolite ships** as procedural faceted hulls (Cobra Mk III / Viper /
-            Sidewinder / Krait / Mamba / Adder / Python / Boa), assigned by role
-            (player Cobra, navy Vipers, pirate fighters, trader freighters) via
-            `faceted_mesh`/`dart_hull`/`freighter_hull`. HUD: an
+            Coriolis cuboctahedron station with a docking slot; procedural
+            faceted hulls built from two silhouette families (`HullShape::Dart`
+            and `HullShape::Freighter`) via
+            `faceted_mesh`/`dart_hull`/`freighter_hull`, assigned per ship by role
+            (player Cobra, navy frigates, pirate raiders, Python freighters).
+            NOTE: an earlier version of this entry claimed an eight-ship named
+            Oolite roster (Sidewinder / Krait / Mamba / Adder / Boa). That roster
+            does not exist — `mods/core/ships/ships.ron` defines six ships and
+            `HullShape` has two variants. Named hulls are open work; see
+            "richer hull meshes" below and REVIEW.md section 7. HUD: an
             instrument cluster (speed/throttle/hull/shield gauges), a locked-target
             panel with the target's hull/shield bars, centre-zero roll/pitch
             indicators, a compass blip pointing to the station, and a centre
