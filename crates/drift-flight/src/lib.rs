@@ -15,9 +15,15 @@
 //! `gui` feature, so the default workspace build stays free of the heavy graphics
 //! stack — the verifiable logic is unit-tested here and merely driven by the app.
 
+pub mod ai;
 pub mod combat;
+pub mod docking;
+pub mod energy;
 pub mod flight;
 pub mod nav;
+pub mod rating;
+pub mod save;
 pub mod scene;
+pub mod sound;
 pub mod targeting;
 pub mod weapons;

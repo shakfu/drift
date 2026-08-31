@@ -1150,6 +1150,7 @@ mod tests {
         let mods = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../mods");
         let reg = load_registry(&mods).unwrap();
         let scn = ScenarioDef {
+            station: None,
             name: "t".into(),
             seed: 1,
             ticks: 0,
@@ -1201,6 +1202,7 @@ mod tests {
         let mods = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../mods");
         let reg = load_registry(&mods).unwrap();
         let scn = ScenarioDef {
+            station: None,
             name: "t".into(),
             seed: 1,
             ticks: 0,

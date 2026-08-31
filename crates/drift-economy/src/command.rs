@@ -10,7 +10,7 @@
 //!
 //! See `docs/dev/multiplayer.md` for the surrounding design.
 
-use drift_core::{CommodityId, Money, Quantity, ShipId, SystemId};
+use drift_core::{CommodityId, EquipmentId, Money, Quantity, ShipId, SystemId};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -131,7 +131,56 @@ pub enum Command {
         commodity: CommodityId,
         qty: Quantity,
     },
+    /// Fit a piece of equipment at the station the trader is docked at.
+    ///
+    /// The sim owns this rather than the cockpit because it is a money
+    /// transaction, and money is the sim's. It checks the four things a shop
+    /// checks: that you are docked, that this station's tech level stocks the
+    /// item, that you can afford it, and that you are not buying a second one.
+    BuyEquipment {
+        player: PlayerId,
+        trader: TraderId,
+        equipment: EquipmentId,
+    },
+    /// Sell fitted equipment back at the station, for
+    /// [`RESALE_NUMERATOR`]/[`RESALE_DENOMINATOR`] of its price.
+    SellEquipment {
+        player: PlayerId,
+        trader: TraderId,
+        equipment: EquipmentId,
+    },
+    /// Pay the station for consumables the cockpit is authoritative for: fuel and
+    /// missiles. The sim only moves the money and validates the purchase; the
+    /// flight layer adds the fuel to the tank, exactly as it is authoritative for
+    /// the fight whose outcome it reports with [`Command::DestroyedPirate`].
+    ///
+    /// `tenths` is fuel in tenths of a light-year, so a full 7.0 LY tank is 70.
+    BuyFuel {
+        player: PlayerId,
+        trader: TraderId,
+        tenths: u32,
+    },
+    /// Buy `count` missiles for the rack. Requires a missile rack to be fitted.
+    BuyMissiles {
+        player: PlayerId,
+        trader: TraderId,
+        count: u32,
+    },
+    /// A police scan found contraband: confiscate every illegal good in the
+    /// hold.
+    ///
+    /// Reported by the flight layer, which is where the scan happens, in the same
+    /// way it reports the outcome of a fight. The sim owns the cargo, so it is
+    /// the sim that takes it. Refused if the trader is carrying nothing illegal,
+    /// so a client cannot invent a seizure.
+    Confiscate { player: PlayerId, trader: TraderId },
 }
+
+/// Selling equipment back returns three quarters of its price — enough that
+/// swapping a laser is not ruinous, little enough that the ladder is still a
+/// ratchet and not a savings account.
+pub const RESALE_NUMERATOR: i64 = 3;
+pub const RESALE_DENOMINATOR: i64 = 4;
 
 impl Command {
     /// The player that issued the command (for authorization).
@@ -150,7 +199,12 @@ impl Command {
             | Command::OpenFuture { player, .. }
             | Command::DestroyedPirate { player, .. }
             | Command::TraderDestroyed { player, .. }
-            | Command::ScoopCargo { player, .. } => player,
+            | Command::ScoopCargo { player, .. }
+            | Command::BuyEquipment { player, .. }
+            | Command::SellEquipment { player, .. }
+            | Command::BuyFuel { player, .. }
+            | Command::BuyMissiles { player, .. }
+            | Command::Confiscate { player, .. } => player,
         }
     }
 }
@@ -217,4 +271,27 @@ pub enum CommandError {
     TooManyFutures,
     #[error("no such pirate")]
     UnknownPatrol,
+    /// A real-time kill was reported for a pirate that is not where the reporting
+    /// trader is. The flight layer is authoritative only for the fight the player
+    /// is actually in, so a report must name a pirate docked in the player's own
+    /// system. Harmless to reject single-player; it closes the authority gap the
+    /// moment `drift-server` takes this command from a client.
+    #[error("that pirate is not in the reporting trader's system")]
+    PatrolElsewhere,
+    #[error("unknown equipment id")]
+    UnknownEquipment,
+    /// The station is not industrial enough to stock the item. This is the tech
+    /// ladder doing its job: the beam laser is a reason to fly somewhere.
+    #[error("this station's tech level does not stock that equipment")]
+    TechLevelTooLow,
+    #[error("that equipment is already fitted")]
+    AlreadyFitted,
+    #[error("that equipment is not fitted")]
+    NotFitted,
+    #[error("no missile rack is fitted")]
+    NoMissileRack,
+    #[error("the station does not price that service")]
+    ServiceUnavailable,
+    #[error("that trader is carrying no contraband")]
+    NoContraband,
 }

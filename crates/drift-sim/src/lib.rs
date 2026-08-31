@@ -14,7 +14,7 @@ use std::sync::Arc;
 use drift_data::ScenarioDef;
 use drift_economy::{
     builtin_pricing, pricing_for, Command, PricingScriptError, SimEvent, Snapshot, World,
-    WorldError,
+    WorldError, WorldState,
 };
 use drift_mods::{load_and_link, LoadError, Registry};
 use thiserror::Error;
@@ -131,6 +131,25 @@ impl Session {
         self.world.snapshot()
     }
 
+    /// The world's mutable state, owned and round-trippable — what a host writes
+    /// to a save file. See [`World::save_state`].
+    pub fn save_state(&self) -> WorldState {
+        self.world.save_state()
+    }
+
+    /// Restore saved state onto this session's world. The session must have been
+    /// built from the same content and scenario the state was saved against; the
+    /// host is responsible for checking the content fingerprint before calling.
+    pub fn load_state(&mut self, state: WorldState) -> Result<(), SessionError> {
+        self.world.load_state(state)?;
+        Ok(())
+    }
+
+    /// Convenience for hosts: the station price list, or `None` when free.
+    pub fn station_prices(&self) -> Option<drift_data::StationConfig> {
+        self.world.station_prices()
+    }
+
     pub fn world(&self) -> &World {
         &self.world
     }
@@ -197,6 +216,7 @@ mod tests {
     /// the market prices set at world build.
     fn quiet_sandbox() -> ScenarioDef {
         ScenarioDef {
+            station: None,
             name: "script-sandbox".into(),
             seed: 1,
             ticks: 0,
@@ -314,6 +334,52 @@ kind = "pricing"
         assert!(
             matches!(err, SessionError::Script(_)),
             "a compile failure should be a Script error, got {err:?}"
+        );
+    }
+
+    #[test]
+    fn saved_state_resumes_a_run_identically() {
+        // The point of a save: a run stopped and restored continues into exactly
+        // the future it would have had. Save at tick 300, restore into a fresh
+        // session, run both on 200 ticks, and the dumps must agree.
+        let reg = load_registry(&mods_path()).unwrap();
+        let scn = load_scenario(&scenario_path()).unwrap();
+
+        let mut original = Session::new(reg.clone(), &scn, 42).unwrap();
+        original.run(300);
+        let saved = original.save_state();
+        // Through the wire format, not just the in-memory value.
+        let encoded = serde_json::to_string(&saved).unwrap();
+        let decoded: drift_economy::WorldState = serde_json::from_str(&encoded).unwrap();
+
+        let mut resumed = Session::new(reg, &scn, 42).unwrap();
+        resumed.load_state(decoded).expect("state restores onto matching content");
+        assert_eq!(resumed.world().tick_count().get(), 300, "the tick is restored");
+
+        original.run(200);
+        resumed.run(200);
+        assert_eq!(
+            serde_json::to_string(&original.snapshot()).unwrap(),
+            serde_json::to_string(&resumed.snapshot()).unwrap(),
+            "a restored run continues into the same future"
+        );
+    }
+
+    #[test]
+    fn state_from_a_differently_shaped_galaxy_is_refused() {
+        // Restoring a save taken against other content must fail loudly rather
+        // than index off the end of a market vector three ticks later.
+        let tmp = TempDir::new().unwrap();
+        write_scripted_mod(tmp.path());
+        let small = load_registry(tmp.path()).unwrap();
+        let small_session = Session::new(small, &quiet_sandbox(), 1).unwrap();
+        let state = small_session.save_state();
+
+        let mut big = Session::new(load_registry(&mods_path()).unwrap(), &quiet_sandbox(), 1).unwrap();
+        let err = big.load_state(state).expect_err("a one-system save must not load into eight");
+        assert!(
+            matches!(err, SessionError::World(WorldError::SaveShapeMismatch { .. })),
+            "expected a shape mismatch, got {err:?}"
         );
     }
 

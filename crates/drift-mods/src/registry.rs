@@ -9,8 +9,8 @@
 
 use std::collections::HashSet;
 
-use drift_core::{CommodityId, Interner, Quantity, RecipeId, ShipId, SystemId};
-use drift_data::{CommodityDef, ShipDef};
+use drift_core::{CommodityId, EquipmentId, Interner, Quantity, RecipeId, ShipId, SystemId};
+use drift_data::{CommodityDef, EquipmentDef, ShipDef};
 use tracing::warn;
 
 use crate::error::LoadError;
@@ -40,6 +40,13 @@ pub struct ResolvedSystem {
     pub pricing: String,
     /// Route lawlessness in `[0, 1]`; scales pirate ambush chance.
     pub danger: f64,
+    /// Industrial tech level (0-15). The outfitter here stocks equipment at or
+    /// below this level; see `EquipmentDef::tech_level`.
+    pub tech_level: u8,
+    /// How strictly policed (0-7); scales the chance of a contraband scan.
+    pub government: u8,
+    /// One line of flavour.
+    pub description: String,
 }
 
 /// Immutable, fully-linked game data. Vectors are indexed by the corresponding
@@ -54,6 +61,8 @@ pub struct Registry {
     systems: Vec<ResolvedSystem>,
     ship_ids: Interner,
     ships: Vec<ShipDef>,
+    equipment_ids: Interner,
+    equipment: Vec<EquipmentDef>,
     scripts: Vec<LoadedScript>,
 }
 
@@ -120,6 +129,31 @@ impl Registry {
         self.ships.len()
     }
 
+    // --- equipment ---
+    pub fn equipment_count(&self) -> usize {
+        self.equipment.len()
+    }
+    pub fn equipment(&self, id: EquipmentId) -> &EquipmentDef {
+        &self.equipment[id.index()]
+    }
+    pub fn equipment_id(&self, name: &str) -> Option<EquipmentId> {
+        self.equipment_ids.get(name).map(EquipmentId)
+    }
+    pub fn equipment_name(&self, id: EquipmentId) -> &str {
+        self.equipment_ids.name(id.0).unwrap_or("?")
+    }
+    pub fn equipment_items(&self) -> impl Iterator<Item = (EquipmentId, &EquipmentDef)> {
+        self.equipment
+            .iter()
+            .enumerate()
+            .map(|(i, e)| (EquipmentId(i as u32), e))
+    }
+    /// What the outfitter at a system with this `tech_level` stocks: every item
+    /// the content defines at or below it, in interned order.
+    pub fn equipment_for_tech(&self, tech_level: u8) -> impl Iterator<Item = (EquipmentId, &EquipmentDef)> {
+        self.equipment_items().filter(move |(_, e)| e.tech_level <= tech_level)
+    }
+
     // --- scripts ---
     /// The mod-declared behavior scripts (source + kind + registered name), in
     /// load order. The host compiles these into the matching engine seam (e.g.
@@ -158,6 +192,7 @@ impl Registry {
             h.u32(c.unit_mass);
             h.f64(c.elasticity);
             h.str(&c.category);
+            h.u32(c.illegal as u32);
         }
 
         // Recipes. Commodity references are hashed as their resolved handle index,
@@ -201,6 +236,9 @@ impl Registry {
             }
             h.str(&s.pricing);
             h.f64(s.danger);
+            h.u32(s.tech_level as u32);
+            h.u32(s.government as u32);
+            h.str(&s.description);
         }
 
         // Ships.
@@ -226,6 +264,21 @@ impl Registry {
                     h.f64(cs.acceleration);
                 }
             }
+        }
+
+        // Equipment, in interned order: a different price or tech gate changes what
+        // a client can buy, so it is a content difference like any other.
+        h.usize(self.equipment.len());
+        for (i, e) in self.equipment.iter().enumerate() {
+            h.str(self.equipment_ids.name(i as u32).unwrap_or(""));
+            h.str(&e.id);
+            h.str(&e.name);
+            h.i64(e.price);
+            h.u32(e.tech_level as u32);
+            // The kind is a small closed enum; its RON encoding is a stable,
+            // dependency-free way to fold both the variant and its payload in.
+            h.str(&format!("{:?}", e.kind));
+            h.str(&e.description);
         }
 
         // Scripts, in load order: a different script name, kind, or body is a
@@ -328,6 +381,10 @@ pub fn link(
     let mut ship_ids = Interner::new();
     for s in &merged.ships {
         ship_ids.intern(&s.id);
+    }
+    let mut equipment_ids = Interner::new();
+    for e in &merged.equipment {
+        equipment_ids.intern(&e.id);
     }
 
     // A mod-declared pricing script registers a name content may select exactly
@@ -441,7 +498,30 @@ pub fn link(
             initial_stock,
             pricing: s.pricing.clone(),
             danger: s.danger,
+            tech_level: s.tech_level,
+            government: s.government,
+            description: s.description.clone(),
         });
+    }
+
+    // Equipment references nothing, but a mount index that no weapon exists at
+    // would be an item the outfitter sells and the cockpit cannot fit. The client
+    // owns the weapon table, so the check that can be made here is the one that
+    // catches an authoring slip: a mount of 0, which is the pulse laser every ship
+    // already carries and so can never be bought.
+    for e in &merged.equipment {
+        if let drift_data::EquipmentKind::Weapon { mount: 0 } = e.kind {
+            return Err(LoadError::InvalidEquipment {
+                id: e.id.clone(),
+                reason: "weapon mount 0 is the standard pulse laser, which is fitted as standard and cannot be sold".into(),
+            });
+        }
+        if e.price < 0 {
+            return Err(LoadError::InvalidEquipment {
+                id: e.id.clone(),
+                reason: format!("price {} is negative", e.price),
+            });
+        }
     }
 
     // Non-fatal hygiene check: warn on one-way jump connections.
@@ -456,6 +536,8 @@ pub fn link(
         systems,
         ship_ids,
         ships: merged.ships,
+        equipment_ids,
+        equipment: merged.equipment,
         scripts: merged.scripts,
     })
 }

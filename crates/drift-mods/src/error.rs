@@ -65,4 +65,7 @@ pub enum LoadError {
          name; rename the script"
     )]
     ScriptShadowsBuiltin { mod_id: String, name: String },
+
+    #[error("equipment '{id}' is not fittable: {reason}")]
+    InvalidEquipment { id: String, reason: String },
 }

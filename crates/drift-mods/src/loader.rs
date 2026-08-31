@@ -8,7 +8,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
-use drift_data::{CommodityDef, ProductionRecipe, ShipDef, SystemDef};
+use drift_data::{CommodityDef, EquipmentDef, ProductionRecipe, ShipDef, SystemDef};
 use serde::de::DeserializeOwned;
 use tracing::debug;
 
@@ -37,6 +37,8 @@ pub struct MergedContent {
     pub recipes: Vec<ProductionRecipe>,
     pub systems: Vec<SystemDef>,
     pub ships: Vec<ShipDef>,
+    /// Outfitter stock: what a station can sell a pilot.
+    pub equipment: Vec<EquipmentDef>,
     pub scripts: Vec<LoadedScript>,
 }
 
@@ -234,6 +236,7 @@ pub fn load(root: &Path) -> Result<MergedContent, LoadError> {
     let mut recipes_per_mod = Vec::new();
     let mut systems_per_mod = Vec::new();
     let mut ships_per_mod = Vec::new();
+    let mut equipment_per_mod = Vec::new();
 
     // Scripts declared in manifests, read from disk. Names must be unique across
     // all mods (a collision is as fatal as a duplicate content id). Scripts do not
@@ -261,6 +264,11 @@ pub fn load(root: &Path) -> Result<MergedContent, LoadError> {
             m.manifest.id.clone(),
             &m.manifest,
             load_dir::<ShipDef>(&m.dir, "ships")?,
+        ));
+        equipment_per_mod.push((
+            m.manifest.id.clone(),
+            &m.manifest,
+            load_dir::<EquipmentDef>(&m.dir, "equipment")?,
         ));
 
         for entry in &m.manifest.scripts {
@@ -292,6 +300,7 @@ pub fn load(root: &Path) -> Result<MergedContent, LoadError> {
         recipes: merge("recipe", recipes_per_mod, |r| r.id.as_str())?,
         systems: merge("system", systems_per_mod, |s| s.id.as_str())?,
         ships: merge("ship", ships_per_mod, |s| s.id.as_str())?,
+        equipment: merge("equipment", equipment_per_mod, |e| e.id.as_str())?,
         scripts,
     })
 }

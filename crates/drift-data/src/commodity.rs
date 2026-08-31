@@ -22,6 +22,15 @@ pub struct CommodityDef {
     /// Free-form grouping (e.g. "food", "minerals", "tech"). A string, not an
     /// enum, so mods can introduce new categories.
     pub category: String,
+    /// Whether carrying this good is a crime.
+    ///
+    /// Elite ran three of its seventeen goods illegal, and that is what made the
+    /// trade loop a *risk* decision rather than an arithmetic one: the margin was
+    /// good precisely because the police might scan you. With every good legal,
+    /// nothing you can carry is itself a hazard (REVIEW.md 3.5). `false` by
+    /// default, so existing content is unaffected.
+    #[serde(default)]
+    pub illegal: bool,
 }
 
 /// A quantity of a specific commodity, referenced by string id at authoring time.
@@ -46,6 +55,7 @@ mod tests {
             unit_mass: 1,
             elasticity: 0.8,
             category: "food".into(),
+            illegal: false,
         };
         let text = ron::to_string(&def).unwrap();
         let back: CommodityDef = ron::from_str(&text).unwrap();

@@ -20,7 +20,35 @@ pub struct Health {
     pub shield_regen: f32,
 }
 
+/// How a hull's content stats scale into flight-layer health.
+///
+/// `ShipDef::hull` / `CombatStats::shield` are the simulation's numbers and
+/// `shield_regen` is *per economy tick*, not per second. These three constants are
+/// set so the reference hull (a Cobra Mk III: hull 100, shield 50, regen 1.0)
+/// comes out at exactly the 120 / 60 / 2.5 the player flew with when every ship's
+/// health was hardcoded — so putting the data in charge (REVIEW.md 3.11) changes
+/// what a *Python* or a *Navy Frigate* is made of without re-tuning the player's
+/// own ship out from under an untested balance.
+pub const HULL_SCALE: f32 = 1.2;
+pub const SHIELD_SCALE: f32 = 1.2;
+pub const REGEN_SCALE: f32 = 2.5;
+
 impl Health {
+    /// Build health from a hull's content stats: `ShipDef::hull` plus the optional
+    /// `CombatStats` shield and regeneration. An unarmed civilian (no combat
+    /// block) has hull only.
+    ///
+    /// Scaled by [`HULL_SCALE`], [`SHIELD_SCALE`] and [`REGEN_SCALE`]; see those
+    /// for why the numbers are not used raw.
+    pub fn from_stats(hull: u32, shield: Option<(u32, f64)>) -> Self {
+        let (shield, regen) = shield.unwrap_or((0, 0.0));
+        Self::new(
+            hull as f32 * HULL_SCALE,
+            shield as f32 * SHIELD_SCALE,
+            regen as f32 * REGEN_SCALE,
+        )
+    }
+
     /// A ship with `hull` structure and a `shield` that regenerates `regen` points
     /// per second up to its starting value. The starting `hull`/`shield` are taken
     /// as the maxima, so [`hull_frac`](Self::hull_frac) and
@@ -86,6 +114,39 @@ mod tests {
         let mut h = Health::new(10.0, 0.0, 0.0);
         h.take_damage(100.0);
         assert!(!h.alive());
+    }
+
+    #[test]
+    fn the_reference_hull_keeps_the_numbers_it_was_tuned_with() {
+        // A Cobra Mk III in `mods/core`: hull 100, shield 50, regen 1.0. The
+        // scales exist so that hull comes out at exactly the 120 / 60 / 2.5 the
+        // player flew before ship health was data-driven. If this drifts, the
+        // player's own survivability changed as a side effect of a refactor.
+        let h = Health::from_stats(100, Some((50, 1.0)));
+        assert!((h.max_hull - 120.0).abs() < 1e-3, "hull {}", h.max_hull);
+        assert!((h.max_shield - 60.0).abs() < 1e-3, "shield {}", h.max_shield);
+        assert!((h.shield_regen - 2.5).abs() < 1e-3, "regen {}", h.shield_regen);
+    }
+
+    #[test]
+    fn an_unarmed_civilian_has_hull_but_no_shield() {
+        // A ship with no `combat` block (the core Shuttle) must not end up with a
+        // divide-by-zero gauge or a shield it was never given.
+        let h = Health::from_stats(60, None);
+        assert_eq!(h.max_shield, 0.0);
+        assert_eq!(h.shield_frac(), 0.0, "an absent shield reads as an empty gauge");
+        assert!(h.alive());
+        assert!((h.max_hull - 72.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn heavier_hulls_are_tougher_than_lighter_ones() {
+        // The point of the change: a Navy Frigate (hull 200 / shield 150) and a
+        // Pirate Raider (hull 60 / shield 20) must no longer be near-identical.
+        let navy = Health::from_stats(200, Some((150, 2.0)));
+        let raider = Health::from_stats(60, Some((20, 0.5)));
+        assert!(navy.max_hull > raider.max_hull * 3.0);
+        assert!(navy.max_shield > raider.max_shield * 3.0);
     }
 
     #[test]

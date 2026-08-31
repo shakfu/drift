@@ -7,43 +7,96 @@ Outstanding work for Drift. For rationale and sequencing see
 
 ## Near-term (highest leverage)
 
-See [REVIEW.md](REVIEW.md) for the reasoning behind the P0 ordering below.
+REVIEW.md section 5's ordering (items 1-7) is **implemented**; so are the four
+correctness defects from its section 6. What is left is below, and the first item
+is by far the most important.
 
-- [ ] **Playtest the inbound corridor on a display and tune it.** The layout
-      constants (`STATION_DISTANCE`, `MASS_LOCK_RANGE`, `ENGAGE_RANGE`,
-      `corridor_pos`'s spread) were chosen analytically, not from play. The
-      binary launches and runs clean, but nobody has yet flown the lane. Tune
-      `STATION_DISTANCE` first — all of the arrival pacing follows from it.
-- [ ] **P0.1 — Persistence.** Save on dock / load on start: the `Session`
-      snapshot plus cockpit state (fuel, ammo, bounty, equipment). `start_session`
-      currently hardcodes seed 42 / Lave / 5,000 cr every run, so no progression
-      mechanic can function until this lands. Smallest item, largest unlock.
-- [ ] **P0.2 — The equipment ratchet.** An `EquipmentDef` in `drift-data` loaded
-      from `mods/core/equipment/`, `Command::BuyEquipment`/`SellEquipment`, and a
-      station outfitter. Start the player with a pulse laser only; beam laser,
-      cannon, scatter, ECM, missiles, cargo bay, fuel scoop, docking computer and
-      injectors all become purchases, gated on the destination's tech level. Also
-      charge for refuel and rearm, which `dock_input` currently gives away free.
-- [ ] **P0.4 — Manual docking** through the rotating slot, with a failure state —
-      and then a docking computer worth buying. Deliberately *not* bundled with
-      the corridor change: tuning two unfamiliar difficulty curves at once tells
-      you nothing about either.
-- [ ] **P0.5 — Combat rating** on an exponential kill ladder, shown on the HUD
-      and persisted.
-- [ ] **P1.1 — Data-driven combat stats.** Build flight-layer `Health`, speed and
-      turn rate from `ShipDef.hull`/`ShipDef.combat` instead of the hardcoded
-      `Health::new(40.0, 20.0, 1.0)` every pirate currently shares. The data is
-      already loaded and validated; ships are data-driven in appearance only.
-- [ ] **P1.5 — Give the AI a survival instinct.** Break off below ~30% hull, run,
-      call for help, vary by ship class. Pair with routing NPC steering through
-      `Ship::step` so enemies carry inertia and can be out-flown, not just
-      out-shot (`hostile_ai`/`ally_ai` currently write position directly).
-- [ ] Correctness defects from REVIEW.md section 6.3: scooped cargo silently
-      destroyed when the hold is short; jump fuel debited before the command is
-      validated; `Command::DestroyedPirate` accepts a pirate anywhere in the
-      galaxy (a multiplayer authority gap, harmless single-player).
-- [ ] Verify `drift-client` renders on a real display — it is currently
-      compile-checked and unit-tested only (no GUI in the dev sandbox).
+- [ ] **Playtest all of it on a display.** The game now *launches and renders*
+      (RTX 4060, Vulkan) and the HUD reads correctly — system/danger/tech/gov, the
+      flavour line, `RATING HARMLESS (0 kills, 4 to next)`, `MISSILES no rack`,
+      `ECM not fitted`, and the new `ENRG` gauge. But nobody has *flown* it: no
+      constant below has been checked against how it feels. In rough order of how
+      likely it is to be wrong:
+      - [ ] **The corridor.** `STATION_DISTANCE`, `MASS_LOCK_RANGE`,
+            `ENGAGE_RANGE`, `corridor_pos`'s spread. Tune `STATION_DISTANCE`
+            first — all of the arrival pacing follows from it.
+      - [ ] **Docking tolerances.** `docking::SLOT_RADIUS`, `APPROACH_COS`,
+            `ROLL_COS`, `SPEED_LIMIT`, and `COLLISION_DAMAGE_PER_SPEED`. A skill
+            test that is merely annoying is worse than none, and this is the one
+            that decides whether the docking computer feels like a relief or a
+            cheat.
+      - [ ] **The energy bank.** `energy::RECHARGE_FRACTION`,
+            `SHIELD_ENERGY_PER_POINT`, and each weapon's `energy`. The intended
+            feel is "I cannot both shoot and keep my shields up"; if the bank
+            never empties there is no decision, and if it always is, no combat.
+      - [ ] **Ship stats now that they are data-driven.** A Navy Frigate went from
+            a hardcoded 55 hull to 240, and a Pirate Raider from 40 to 72. That is
+            what `mods/core/ships/ships.ron` always said they were, but nobody has
+            fought one.
+      - [ ] **The equipment ladder's prices** against how fast credits actually
+            accumulate, and the **combat rating** thresholds
+            (`rating::LADDER`) against how fast kills do.
+      - [ ] **Scan frequency** (`SCAN_RANGE`, `SCAN_TIME`, `SCAN_MIN_GOVERNMENT`)
+            — smuggling should be a gamble, not a toll.
+      - [ ] **The chase camera and ship scale.** First look at a rendered frame:
+            the player's hull fills a large part of the view and reads flat from
+            directly behind. Pre-existing, but now visible.
+- [ ] **Sell contraband at a premium where it is illegal.** The goods, the scans
+      and the seizure all exist, but the *reason* to carry them is thin while
+      pricing is blind to legality: a smuggler's margin should come from the risk.
+      Wants a pricing term (or a scripted strategy — the seam is already there)
+      that marks illegal goods up in high-government systems.
+- [ ] **Ship this generator at the game.** `drift-cli generate` produces a
+      validated galaxy of any size, but `mods/core` still ships the eight
+      hand-authored systems and the flight client still starts at `core:lave`.
+      Decide whether a generated galaxy is the default, a `--galaxy` option, or a
+      separate mod, and give the client a start system that does not assume Lave.
+- [ ] **Sun-skimming and the fuel scoop.** The one item on Elite's ladder with no
+      counterpart here, deliberately left out rather than sold as a no-op.
+- [ ] **A shipyard.** Equipment is a ratchet; hulls are not yet. `ShipDef` already
+      carries everything a hull needs and the flight layer now reads all of it, so
+      this is a `Command::BuyShip` and an outfitter screen.
+- [ ] Verify `drift-client` (the egui observer) renders on a real display — it is
+      compile-checked and unit-tested only.
+- [x] **1 — Persistence** (REVIEW.md 3.1). `WorldState` + `World::save_state` /
+      `load_state` (the deserializable twin of `Snapshot`), `drift_flight::save`
+      for the cockpit half, atomic write on dock, content-hash/scenario/seed check
+      on load, and a test proving a restored run continues byte-identically. The
+      hardcoded seed 42 / Lave / 5,000 cr is gone.
+- [x] **2 — Data-driven combat stats** (REVIEW.md 3.11). `Handling::from_stats`
+      and `Health::from_stats` build flight-layer speed, thrust, turn rate, hull
+      and shield from `ShipDef`, scaled relative to the Cobra Mk III so the
+      reference hull is unchanged. NPC speeds became fractions of their own top
+      speed.
+- [x] **3 — The equipment ratchet** (REVIEW.md 3.2) with **tech level**
+      (REVIEW.md 3.6). `EquipmentDef` + `mods/core/equipment/`, `EquipmentId`,
+      `BuyEquipment`/`SellEquipment` on the trader (so kit rides the save and the
+      wire), `SystemDef.tech_level` gating the outfitter, priced fuel and ordnance
+      via `ScenarioDef.station`, cargo bays that widen `World::hold_capacity`, and
+      a station outfitter screen (`O`). Weapons, ECM, missiles, the cargo scoop
+      and injectors are all purchases now.
+- [x] **4 — Manual docking** (REVIEW.md 3.4). `drift_flight::docking`: a
+      four-part approach through the rotating slot, faults reported in the order a
+      pilot would fix them, hull damage for hitting the structure — and a docking
+      computer that is worth buying because of it.
+- [x] **5 — Combat rating** (REVIEW.md 3.3). `drift_flight::rating`: Elite's
+      title ladder on a doubling kill count, on the HUD with the next rung, and
+      persisted.
+- [x] **6 — Fights that are decisions.** `drift_flight::energy` (one bank behind
+      shields, lasers and ECM) and `drift_flight::ai` (stances, nerve derived from
+      hull, NPCs flown through `Ship::step` so they carry inertia and can be
+      out-flown).
+- [x] **7 — Contraband** (`CommodityDef.illegal`, `SystemDef.government`, police
+      scans, `Command::Confiscate`), **audio** (`drift_flight::sound`, synthesized
+      in memory so the repo stays text), **a procedural galaxy**
+      (`drift_mods::generate` + `drift-cli generate`, with the producer/consumer
+      adjacency invariant asserted over hundreds of seeds), and **system flavour
+      text**.
+- [x] Correctness defects from REVIEW.md section 6: partial cargo scoops no longer
+      destroy the remainder; jump fuel is charged only once the sim confirms the
+      jump; `DestroyedPirate` requires the pirate to be in the reporting trader's
+      system (`CommandError::PatrolElsewhere`); the `player_fire` fire-key comment
+      says `A`.
 - [x] Graphical client: per-node **market panels** (click *any* system to show its
       prices, stock vs. equilibrium, and production chains). Click a node to open a
       floating panel; click empty space to close. Reads the same `view.markets`
@@ -86,7 +139,8 @@ See [REVIEW.md](REVIEW.md) for the reasoning behind the P0 ordering below.
             flavour, spinning bodies, a jump flash.
       - [~] Cinematic jump transition; data-driven ship visuals (visuals **done** —
             `ShipDef.visual`; cinematic jump still open).
-      - [x] **The inbound corridor** (REVIEW.md P0.3). The station sits
+      - [x] **The inbound corridor** — Elite's *journey* (REVIEW.md scoreboard row 4,
+            the one mechanism scored **Present**). The station sits
             `STATION_DISTANCE` (12 km) down a lane from the witchpoint you arrive
             at, rather than 70 units away: ~20 s on the torus drive, ~90 s on
             engines. Mass-lock became **proximity**-based (`MASS_LOCK_RANGE`, set
@@ -153,38 +207,49 @@ See [REVIEW.md](REVIEW.md) for the reasoning behind the P0 ordering below.
             Oolite roster (Sidewinder / Krait / Mamba / Adder / Boa). That roster
             does not exist — `mods/core/ships/ships.ron` defines six ships and
             `HullShape` has two variants. Named hulls are open work; see
-            "richer hull meshes" below and REVIEW.md section 7. HUD: an
+            "richer hull meshes" below. (Ships are no longer data-driven in
+            *appearance only* — near-term item 2 wired hull, shield, speed and
+            thrust through from `ShipDef` — but the named Oolite roster is still
+            open.) HUD: an
             instrument cluster (speed/throttle/hull/shield gauges), a locked-target
             panel with the target's hull/shield bars, centre-zero roll/pitch
             indicators, a compass blip pointing to the station, and a centre
             gunsight; text reduced to nav/jump/market. `combat::Health` gained
             `max_hull`/`hull_frac` (unit-tested). Bevy wiring compile/clippy-checked.
       - [x] Missiles & ECM (Oolite combat layer): lock + fire a homing missile
-            (`M`) from limited stores (refilled on docking); tested guidance
+            (`M`) from a bought rack's stores (rearmed, for a price, at the
+            outfitter); tested guidance
             (`targeting::home_missile` — hits stationary/crossing targets, constant
             speed, sluggish = dodgeable); hostiles fire missiles back on a stagger;
             `E` ECM detonates all incoming. HUD shows stores + ECM readiness.
       - [x] Fuel-limited hyperspace + refuel, torus drive / fuel injectors, and
             legal status / bounty. Rules in a tested `nav` module (jump cost by
             distance, affordability, Clean/Offender/Fugitive thresholds). Jumps
-            spend fuel and are refused if the tank is short; docking refuels; `J`
-            engages a fast mass-locked cruise that burns fuel; attacking the navy
-            raises a bounty and a wanted pilot is hunted by the police. FUEL gauge +
+            spend fuel and are refused if the tank is short; `J` engages the
+            **free** torus drive, a fast cruise dropped by proximity mass-lock,
+            and `I` the fuel **injectors** — a bought combat boost that burns fuel
+            and works inside mass-lock. Refuelling is now bought at the outfitter
+            rather than given away on docking. Attacking the navy raises a bounty
+            and a wanted pilot is hunted by the police. FUEL gauge +
             legal-status readout on the HUD.
       - [x] Cargo canisters + scooping: destroyed pirates spill drifting canisters
             (deterministic loot); flying over them scoops the cargo into the hold
             via a new authoritative `Command::ScoopCargo` (free, hold-capped,
-            unit-tested), closing the kill -> scoop -> sell loop. HUD shows a
-            `CARGO used/cap` readout.
+            unit-tested), closing the kill -> scoop -> sell loop — with a **cargo
+            scoop** fitted, which is the item that makes a kill a payday. HUD
+            shows a `CARGO used/cap` readout.
       - [x] Weapon subsystems + a beam laser: tested laser-temperature/overheat
             model (`weapons::WeaponHeat` — fire builds heat, overheats and cuts out
             until cool), a `TEMP` HUD gauge, per-weapon heat, and a continuous beam
             laser (hitscan in a forward cone, rendered as a bar).
       - [x] Improved ship rendering: metallic hulls + tail engine glows on combat
             ships.
-      - [ ] More Oolite features (candidates): station equipment/repair,
-            witchspace/misjump, fuel scooping from stars, shootable traders (so
-            attacking them is also a crime), richer hull meshes / subentities.
+      - [ ] More Oolite features (candidates): witchspace/misjump, shootable
+            traders (so attacking them is also a crime), richer hull meshes /
+            subentities, ship damage that needs *repairing* rather than only
+            regenerating. Station equipment shipped as the outfitter; fuel
+            scooping from stars is called out as near-term work above, because it
+            is the one rung of Elite's ladder with no counterpart here.
       - [ ] Further combat-feel + HUD/visual tuning from playtesting on a display
             (gauge/compass sizing and placement).
 - [ ] M4 — real-time multiplayer flight (prediction/rollback; much later, separate).
@@ -277,7 +342,13 @@ See [REVIEW.md](REVIEW.md) for the reasoning behind the P0 ordering below.
 
 ## Content and balance
 
-- [ ] Larger galaxy: more commodities, ships, and systems.
+- [~] Larger galaxy: more commodities, ships, and systems.
+      - [x] A procedural generator for scale (REVIEW.md 3.7): `drift-cli generate`
+            builds a validated galaxy of any size from a seed.
+      - [x] **Illegal** commodities for a smuggling axis (REVIEW.md 3.5):
+            narcotics and firearms, traded where the government is thin.
+      - [ ] More ships and hull shapes; more of the chain (a second tier of
+            manufactured goods).
 - [~] Deepen the economy further (the core differentiator).
       - [x] Endogenous manufacturing capacity: transformer industries carry a slow
             capital stock that invests/disinvests with their processing margin and

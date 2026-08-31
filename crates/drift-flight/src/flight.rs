@@ -13,16 +13,80 @@
 
 use glam::{EulerRot, Quat, Vec3};
 
-/// Thrust acceleration (world units / s^2) at full throttle.
-const ACCEL: f32 = 45.0;
-/// Speed cap (world units / s).
-const MAX_SPEED: f32 = 140.0;
+/// Thrust acceleration (world units / s^2) at full throttle, for the reference
+/// hull. See [`Handling`].
+pub const ACCEL: f32 = 45.0;
+/// Speed cap (world units / s) for the reference hull. See [`Handling`].
+pub const MAX_SPEED: f32 = 140.0;
 /// Turn rate (radians / s) at full deflection, per axis — brisk enough to keep a
 /// bogey in the reticle in a dogfight.
-const TURN_RATE: f32 = 2.2;
+pub const TURN_RATE: f32 = 2.2;
 /// Fraction of speed bled off per second with no thrust — the arcade "space
 /// friction" that makes the ship handle rather than drift forever.
 const DRAG: f32 = 0.5;
+
+/// How a particular hull flies: its top speed, thrust, and turn rate.
+///
+/// Split out of the constants above so a ship's handling can come from
+/// `ShipDef` rather than being the same for everything that flies (REVIEW.md
+/// 3.11). [`Handling::default`] is the reference hull — the tuning the game was
+/// built around — and every other ship is expressed relative to it, so putting
+/// the data in charge does not silently re-tune the pacing of a corridor
+/// crossing.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Handling {
+    /// Speed cap (world units / s).
+    pub max_speed: f32,
+    /// Thrust acceleration (world units / s^2) at full throttle.
+    pub accel: f32,
+    /// Turn rate (radians / s) at full deflection, per axis.
+    pub turn_rate: f32,
+}
+
+impl Default for Handling {
+    fn default() -> Self {
+        Self { max_speed: MAX_SPEED, accel: ACCEL, turn_rate: TURN_RATE }
+    }
+}
+
+impl Handling {
+    /// Build handling for a hull from its content stats, relative to the
+    /// reference hull.
+    ///
+    /// `speed` is `ShipDef::max_speed` and `accel` is `CombatStats::acceleration`
+    /// — both on the *simulation's* scale, which is not the flight layer's. The
+    /// two are therefore divided by the reference hull's values (a Cobra Mk III:
+    /// `max_speed` 350, `acceleration` 30) and multiplied by the flight
+    /// constants, so a Cobra flies exactly as it does today and a Python is
+    /// genuinely the slower, heavier ship the data says it is.
+    ///
+    /// Turn rate has no field in the schema, so it is derived from thrust — the
+    /// nimble ships are the ones that also accelerate — and clamped to a band, so
+    /// no hull is either uncontrollable or unable to bring its nose around.
+    pub fn from_stats(speed: f64, accel: f64) -> Self {
+        let speed_ratio = (speed / REFERENCE_SPEED).max(0.05) as f32;
+        let accel_ratio = if accel > 0.0 {
+            (accel / REFERENCE_ACCEL) as f32
+        } else {
+            1.0
+        };
+        Self {
+            max_speed: MAX_SPEED * speed_ratio,
+            accel: ACCEL * accel_ratio,
+            turn_rate: TURN_RATE * accel_ratio.clamp(TURN_MIN_RATIO, TURN_MAX_RATIO),
+        }
+    }
+}
+
+/// The reference hull's `ShipDef::max_speed` (a Cobra Mk III). Dividing by it is
+/// what keeps today's tuning exactly as it is for the player's own ship.
+pub const REFERENCE_SPEED: f64 = 350.0;
+/// The reference hull's `CombatStats::acceleration`.
+pub const REFERENCE_ACCEL: f64 = 30.0;
+/// Bounds on how far a hull's turn rate may stray from the reference, so a heavy
+/// freighter still comes about and a light raider is still flyable.
+const TURN_MIN_RATIO: f32 = 0.55;
+const TURN_MAX_RATIO: f32 = 1.35;
 
 /// A ship's real-time kinematic state.
 #[derive(Debug, Clone, Copy)]
@@ -30,6 +94,8 @@ pub struct Ship {
     pub position: Vec3,
     pub velocity: Vec3,
     pub rotation: Quat,
+    /// How this hull flies. Defaults to the reference hull.
+    pub handling: Handling,
 }
 
 impl Default for Ship {
@@ -38,6 +104,7 @@ impl Default for Ship {
             position: Vec3::ZERO,
             velocity: Vec3::ZERO,
             rotation: Quat::IDENTITY,
+            handling: Handling::default(),
         }
     }
 }
@@ -76,21 +143,22 @@ impl Ship {
     /// and a speed cap keep handling arcade-tight.
     pub fn step(&mut self, c: &Controls, dt: f32) {
         // Turn first, in local space, so thrust applies along the new heading.
+        let rate = self.handling.turn_rate;
         let turn = Quat::from_euler(
             EulerRot::YXZ,
-            c.yaw * TURN_RATE * dt,
-            c.pitch * TURN_RATE * dt,
-            c.roll * TURN_RATE * dt,
+            c.yaw * rate * dt,
+            c.pitch * rate * dt,
+            c.roll * rate * dt,
         );
         self.rotation = (self.rotation * turn).normalize();
 
         // Thrust along the nose.
-        self.velocity += self.forward() * (c.thrust * ACCEL) * dt;
+        self.velocity += self.forward() * (c.thrust * self.handling.accel) * dt;
         // Light drag, then clamp speed.
         self.velocity *= (1.0 - DRAG * dt).clamp(0.0, 1.0);
         let speed = self.velocity.length();
-        if speed > MAX_SPEED {
-            self.velocity = self.velocity / speed * MAX_SPEED;
+        if speed > self.handling.max_speed {
+            self.velocity = self.velocity / speed * self.handling.max_speed;
         }
 
         self.position += self.velocity * dt;
@@ -221,6 +289,61 @@ mod tests {
             s.step(&Controls::default(), 0.1);
         }
         assert!(s.speed() < before, "coasting bleeds speed: {} -> {}", before, s.speed());
+    }
+
+    #[test]
+    fn the_reference_hull_flies_exactly_as_it_did_before() {
+        // `Handling::from_stats` is relative to the Cobra Mk III, so the player's
+        // own ship must come out at the constants the corridor was laid out
+        // against. Any drift here re-tunes the pacing of every system visit.
+        let h = Handling::from_stats(REFERENCE_SPEED, REFERENCE_ACCEL);
+        assert_eq!(h, Handling::default());
+    }
+
+    #[test]
+    fn a_freighter_is_slower_and_less_nimble_than_a_raider() {
+        // Core content: a Python (max_speed 200, acceleration 14) against a
+        // Pirate Raider (340, 34).
+        let python = Handling::from_stats(200.0, 14.0);
+        let raider = Handling::from_stats(340.0, 34.0);
+        assert!(python.max_speed < raider.max_speed);
+        assert!(python.accel < raider.accel);
+        assert!(python.turn_rate < raider.turn_rate, "the heavy hull comes about slower");
+    }
+
+    #[test]
+    fn turn_rate_stays_inside_a_flyable_band() {
+        // Content is moddable, so absurd stats must not produce a ship that spins
+        // uncontrollably or cannot bring its nose around at all.
+        let wild = Handling::from_stats(1000.0, 10_000.0);
+        let sluggish = Handling::from_stats(1.0, 0.01);
+        assert!(wild.turn_rate <= TURN_RATE * TURN_MAX_RATIO + 1e-4);
+        assert!(sluggish.turn_rate >= TURN_RATE * TURN_MIN_RATIO - 1e-4);
+    }
+
+    #[test]
+    fn an_unarmed_hull_still_gets_reference_thrust() {
+        // A ship with no `combat` block has no `acceleration`; it must fall back
+        // to the reference rather than to zero thrust and an unflyable ship.
+        let civilian = Handling::from_stats(300.0, 0.0);
+        assert_eq!(civilian.accel, ACCEL);
+        assert_eq!(civilian.turn_rate, TURN_RATE);
+    }
+
+    #[test]
+    fn a_ship_is_capped_by_its_own_top_speed_not_a_global_one() {
+        let mut slow = Ship { handling: Handling::from_stats(100.0, 30.0), ..Ship::default() };
+        let full = Controls { thrust: 1.0, ..Controls::default() };
+        for _ in 0..2000 {
+            slow.step(&full, 1.0 / 60.0);
+        }
+        assert!(
+            slow.speed() <= slow.handling.max_speed + 1e-2,
+            "a slow hull is held to its own cap: {} vs {}",
+            slow.speed(),
+            slow.handling.max_speed
+        );
+        assert!(slow.handling.max_speed < MAX_SPEED, "and that cap is below the reference");
     }
 
     #[test]

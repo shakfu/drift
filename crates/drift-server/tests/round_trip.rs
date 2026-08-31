@@ -23,6 +23,7 @@ fn mods_path() -> PathBuf {
 /// is the one the test spawns.
 fn sandbox_scenario() -> ScenarioDef {
     ScenarioDef {
+        station: None,
         name: "server-test-sandbox".into(),
         seed: 1,
         ticks: 0,

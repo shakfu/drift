@@ -599,6 +599,7 @@ mod tests {
     /// A sandbox: no NPC traders, no piracy — deterministic and quiet.
     fn sandbox() -> ScenarioDef {
         ScenarioDef {
+            station: None,
             name: "sandbox".into(),
             seed: 1,
             ticks: 0,
@@ -687,6 +688,7 @@ mod tests {
     /// A sandbox offering insurance and a futures market over the core galaxy.
     fn finance_sandbox() -> ScenarioDef {
         ScenarioDef {
+            station: None,
             name: "finance".into(),
             seed: 1,
             ticks: 0,
@@ -731,6 +733,7 @@ mod tests {
     /// principal check).
     fn loan_sandbox() -> ScenarioDef {
         ScenarioDef {
+            station: None,
             name: "loans".into(),
             seed: 1,
             ticks: 0,
@@ -781,8 +784,10 @@ mod tests {
     fn two_system_reg() -> Arc<Registry> {
         let pricing: HashSet<String> = builtin_pricing().names().map(String::from).collect();
         let merged = MergedContent {
+            equipment: Vec::new(),
             scripts: vec![],
             commodities: vec![CommodityDef {
+                illegal: false,
                 id: "t:food".into(),
                 name: "Food".into(),
                 base_price: 100,
@@ -808,6 +813,9 @@ mod tests {
             ],
             systems: vec![
                 SystemDef {
+                    government: drift_data::system::DEFAULT_GOVERNMENT,
+                    description: String::new(),
+                    tech_level: drift_data::system::DEFAULT_TECH_LEVEL,
                     id: "t:a".into(),
                     name: "Aport".into(),
                     position: [0.0, 0.0],
@@ -818,6 +826,9 @@ mod tests {
                     danger: 0.0,
                 },
                 SystemDef {
+                    government: drift_data::system::DEFAULT_GOVERNMENT,
+                    description: String::new(),
+                    tech_level: drift_data::system::DEFAULT_TECH_LEVEL,
                     id: "t:b".into(),
                     name: "Bport".into(),
                     position: [1.0, 0.0],
@@ -844,6 +855,7 @@ mod tests {
 
     fn contract_scenario() -> ScenarioDef {
         ScenarioDef {
+            station: None,
             name: "contracts".into(),
             seed: 1,
             ticks: 0,

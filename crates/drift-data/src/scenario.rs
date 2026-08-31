@@ -213,6 +213,26 @@ pub struct ScenarioDef {
     /// Optional commodity-futures market. `None` (the default) = none offered.
     #[serde(default)]
     pub future: Option<FutureConfig>,
+    /// What a station charges for consumables. `None` (the default) = the old
+    /// behaviour, where docking refuelled and rearmed for free.
+    #[serde(default)]
+    pub station: Option<StationConfig>,
+}
+
+/// What a station charges a docked pilot for fuel and ordnance.
+///
+/// Docking used to top the tank up and refill the missile rack for nothing, which
+/// quietly removed the running cost that makes fuel a decision at all (REVIEW.md
+/// 3.2). Prices live in the scenario rather than in content because they are a
+/// difficulty knob, not a fact about the galaxy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StationConfig {
+    /// Credits per tenth of a light-year of fuel. A full 7.0 LY tank is 70 of
+    /// these.
+    pub fuel_price: Money,
+    /// Credits per missile.
+    pub missile_price: Money,
 }
 
 #[cfg(test)]
@@ -222,6 +242,7 @@ mod tests {
     #[test]
     fn scenario_ron_roundtrips() {
         let def = ScenarioDef {
+            station: None,
             name: "equilibrium".into(),
             seed: 42,
             ticks: 2000,

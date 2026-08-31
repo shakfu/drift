@@ -35,6 +35,43 @@ pub struct SystemDef {
     /// perfectly safe.
     #[serde(default)]
     pub danger: f64,
+    /// How industrially advanced the system is, on Elite's 0-15 scale.
+    ///
+    /// This is what an equipment ladder gates against: the outfitter here stocks
+    /// only items at or below this level, so a beam laser is a reason to fly
+    /// somewhere rather than a line item you can buy anywhere with the cash
+    /// (REVIEW.md 3.2 and 3.6). Defaults to [`DEFAULT_TECH_LEVEL`] — a middling
+    /// world — so existing content keeps loading and simply stocks the basics.
+    #[serde(default = "default_tech_level")]
+    pub tech_level: u8,
+    /// How strictly the system is policed, on Elite's 0-7 scale: 0 is Anarchy
+    /// (nobody scans, nobody cares) and 7 is a Corporate State (scanned on the
+    /// way in). Contraband smuggling is the trade this dial governs — a cargo of
+    /// narcotics is worth most exactly where it is most likely to be found
+    /// (REVIEW.md 3.5). Defaults to [`DEFAULT_GOVERNMENT`].
+    #[serde(default = "default_government")]
+    pub government: u8,
+    /// One line of flavour, the last third of Elite's three-token legibility:
+    /// economy, government, tech level, and a sentence that made the place a
+    /// place. Empty by default.
+    #[serde(default)]
+    pub description: String,
+}
+
+/// The government a system gets when its content does not say: middling, so the
+/// law exists but is not oppressive.
+pub const DEFAULT_GOVERNMENT: u8 = 4;
+
+fn default_government() -> u8 {
+    DEFAULT_GOVERNMENT
+}
+
+/// The tech level a system gets when its content does not say. Middling: enough
+/// for the cheap essentials, not enough for the ladder's top rungs.
+pub const DEFAULT_TECH_LEVEL: u8 = 5;
+
+fn default_tech_level() -> u8 {
+    DEFAULT_TECH_LEVEL
 }
 
 #[cfg(test)]
@@ -55,6 +92,9 @@ mod tests {
             }],
             pricing: "supply_demand_v1".into(),
             danger: 0.3,
+            tech_level: 7,
+            government: 5,
+            description: "A green and pleasant world.".into(),
         };
         let text = ron::to_string(&def).unwrap();
         let back: SystemDef = ron::from_str(&text).unwrap();

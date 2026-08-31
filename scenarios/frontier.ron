@@ -21,4 +21,9 @@
     )),
     // No navy, no escorts, and traders press on regardless of danger.
     risk_aversion: 0.0,
+    // Fuel and ordnance cost more out on the frontier, where they are worth more.
+    station: Some((
+        fuel_price: 45,
+        missile_price: 260,
+    )),
 )

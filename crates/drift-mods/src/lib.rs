@@ -10,6 +10,7 @@
 //! `drift-economy` while content validation lives here.
 
 pub mod error;
+pub mod generate;
 pub mod loader;
 pub mod manifest;
 pub mod registry;
@@ -18,6 +19,7 @@ use std::collections::HashSet;
 use std::path::Path;
 
 pub use error::LoadError;
+pub use generate::{generate, GalaxyParams, Role};
 pub use loader::{load, LoadedScript, MergedContent};
 pub use manifest::{Manifest, ScriptEntry, ScriptKind};
 pub use registry::{link, Registry, ResolvedRecipe, ResolvedSystem};

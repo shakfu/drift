@@ -11,12 +11,14 @@ use std::sync::Arc;
 
 use drift_combat::{Combatant, Encounter, Outcome, Vec2};
 use drift_core::{CommodityId, DetRng, Money, ShipId, SystemId, Tick};
-use drift_data::ScenarioDef;
+use drift_data::{EquipmentKind, ScenarioDef, StationConfig};
 use drift_mods::Registry;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::command::{Command, CommandError, Owner, PlayerId};
+use crate::command::{
+    Command, CommandError, Owner, PlayerId, RESALE_DENOMINATOR, RESALE_NUMERATOR,
+};
 use crate::contract::{Contract, ContractId, ContractKind, ContractState};
 use crate::event::{EventCategory, SimEvent};
 use crate::finance::{Future, Loan, LoanId, Policy};
@@ -47,6 +49,9 @@ pub enum WorldError {
 
     #[error("the galaxy has no systems")]
     NoSystems,
+
+    #[error("saved state is for a galaxy of {found} systems, this content has {expected}")]
+    SaveShapeMismatch { expected: usize, found: usize },
 }
 
 /// Resolved piracy settings for a run (the scenario's `pirate_ship` looked up to
@@ -133,7 +138,8 @@ const MAX_COMBAT_STEPS: u64 = 500;
 /// A battle spread across ticks: the [`Encounter`], its own RNG (so its evolution
 /// is isolated from other per-tick randomness), how many steps it has run, and the
 /// metadata to apply its outcome by stable id when it decides.
-struct ActiveEncounter {
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ActiveEncounter {
     encounter: Encounter,
     rng: DetRng,
     steps: u64,
@@ -153,7 +159,8 @@ pub struct EncounterView {
 }
 
 /// What a running battle is, and how to map its combatants back to world agents.
-enum EncounterKind {
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum EncounterKind {
     /// A laden trader ambushed near `dest`. Combatant order: the trader (index 0),
     /// its escorts, the navy defenders (`navy_offset..`), then the pirates
     /// (`pirate_offset..`). Navy and pirates are addressed by stable id.
@@ -235,6 +242,34 @@ pub struct Snapshot<'a> {
     pub next_loan_id: u64,
 }
 
+/// The mutable half of a [`World`], owned and round-trippable — the save format.
+///
+/// See [`World::save_state`] for what is in here and what is deliberately not.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WorldState {
+    pub tick: Tick,
+    pub rng: DetRng,
+    pub markets: Vec<Market>,
+    pub traders: Vec<Trader>,
+    pub progress: Vec<Vec<f64>>,
+    pub capacity: Vec<Vec<f64>>,
+    pub piracy_stats: PiracyStats,
+    pub pirates: Vec<Patrol>,
+    pub navy: Vec<Patrol>,
+    pub contracts: Vec<Contract>,
+    pub loans: Vec<Loan>,
+    pub policies: Vec<Policy>,
+    pub futures: Vec<Future>,
+    /// Battles still in progress, kept whole (not the lossy [`EncounterView`]) so a
+    /// resumed run finishes the fight it was in the middle of.
+    pub encounters: Vec<ActiveEncounter>,
+    pub treasury: Money,
+    pub next_trader_id: u64,
+    pub next_patrol_id: u64,
+    pub next_contract_id: u64,
+    pub next_loan_id: u64,
+}
+
 /// The world. Shares the immutable [`Registry`] (static content) via `Arc` and
 /// owns the mutable simulation state. Owning (rather than borrowing) the registry
 /// lets the world live in a long-lived host such as a UI app or a server session.
@@ -295,6 +330,9 @@ pub struct World {
     future_runtime: Option<FutureRuntime>,
     /// Open, cash-settled futures positions.
     futures: Vec<Future>,
+    /// What stations charge for fuel and ordnance, or `None` when the scenario
+    /// leaves them free (the historical behaviour).
+    station: Option<StationConfig>,
     /// Player commands queued for the next tick (drained in `command_phase`).
     commands: Vec<Command>,
     commands_applied: u64,
@@ -540,6 +578,7 @@ impl World {
             policies: Vec::new(),
             future_runtime,
             futures: Vec::new(),
+            station: scenario.station,
             commands: Vec::new(),
             commands_applied: 0,
             commands_rejected: 0,
@@ -629,6 +668,12 @@ impl World {
             .collect()
     }
     /// The public treasury balance that funds the navy (may be in deficit).
+    /// What this galaxy's stations charge for fuel and ordnance, or `None` when
+    /// the scenario leaves them free. Hosts read it to price the outfitter.
+    pub fn station_prices(&self) -> Option<StationConfig> {
+        self.station
+    }
+
     pub fn treasury(&self) -> Money {
         self.treasury
     }
@@ -655,6 +700,118 @@ impl World {
     /// and applied in `command_phase`, not on receipt, so ordering is deterministic.
     pub fn queue_command(&mut self, command: Command) {
         self.commands.push(command);
+    }
+
+    /// The hold capacity of the trader at `idx`: its hull's own, plus every fitted
+    /// cargo-bay extension.
+    ///
+    /// Kept in one place because three call sites check it (a market buy, a cargo
+    /// scoop, and NPC trade planning) and a bay that only some of them knew about
+    /// would let a player buy cargo they could not then scoop, or vice versa.
+    pub fn hold_capacity_of(&self, idx: usize) -> u32 {
+        let t = &self.traders[idx];
+        let base = self.registry.ship(t.ship).cargo_capacity;
+        let extra: u32 = t
+            .equipment
+            .iter()
+            .filter_map(|e| match self.registry.equipment(*e).kind {
+                EquipmentKind::CargoBay { extra } => Some(extra),
+                _ => None,
+            })
+            .sum();
+        base.saturating_add(extra)
+    }
+
+    /// The hold capacity of a trader by stable id, for hosts (the flight client's
+    /// cargo gauge) that hold an id rather than an index.
+    pub fn hold_capacity(&self, trader: TraderId) -> Option<u32> {
+        self.traders
+            .iter()
+            .position(|t| t.id == trader)
+            .map(|i| self.hold_capacity_of(i))
+    }
+
+    /// The world's mutable state, owned and round-trippable.
+    ///
+    /// [`Snapshot`] borrows and is serialize-only — it is a *dump*, for
+    /// determinism checks and state inspection, and it flattens running battles
+    /// into lossy [`EncounterView`]s. A save has to come back, so this is the
+    /// deserializable twin: everything that integrates over a run, and nothing
+    /// that is re-derived from content or the scenario at build time (the
+    /// registry, compiled pricing scripts, the resolved piracy/navy/escort/
+    /// contract/loan/insurance/futures runtimes).
+    ///
+    /// Restore with [`load_state`](Self::load_state) onto a world built from the
+    /// *same* content and scenario. Ephemeral fields — the pending command queue,
+    /// the event log, the last tick's command errors — are deliberately not
+    /// carried: they belong to a session, not to a galaxy.
+    pub fn save_state(&self) -> WorldState {
+        WorldState {
+            tick: self.tick,
+            rng: self.rng.clone(),
+            markets: self.markets.clone(),
+            traders: self.traders.clone(),
+            progress: self.progress.clone(),
+            capacity: self.capacity.clone(),
+            piracy_stats: self.piracy_stats,
+            pirates: self.pirates.clone(),
+            navy: self.navy.clone(),
+            contracts: self.contracts.clone(),
+            loans: self.loans.clone(),
+            policies: self.policies.clone(),
+            futures: self.futures.clone(),
+            encounters: self.encounters.clone(),
+            treasury: self.treasury,
+            next_trader_id: self.next_trader_id,
+            next_patrol_id: self.next_patrol_id,
+            next_contract_id: self.next_contract_id,
+            next_loan_id: self.next_loan_id,
+        }
+    }
+
+    /// Restore a [`save_state`](Self::save_state) onto this world.
+    ///
+    /// The world must already be built from the content and scenario the state was
+    /// saved against; the per-system dimensions are checked here so a mod change
+    /// that adds a system fails loudly instead of indexing out of bounds later. The
+    /// content fingerprint itself is the caller's business (`Registry::content_hash`)
+    /// — this only guards the shapes it can see.
+    pub fn load_state(&mut self, state: WorldState) -> Result<(), WorldError> {
+        let systems = self.registry.system_count();
+        if state.markets.len() != systems
+            || state.progress.len() != systems
+            || state.capacity.len() != systems
+        {
+            return Err(WorldError::SaveShapeMismatch {
+                expected: systems,
+                found: state.markets.len(),
+            });
+        }
+        self.tick = state.tick;
+        self.rng = state.rng;
+        self.markets = state.markets;
+        self.traders = state.traders;
+        self.progress = state.progress;
+        self.capacity = state.capacity;
+        self.piracy_stats = state.piracy_stats;
+        self.pirates = state.pirates;
+        self.navy = state.navy;
+        self.contracts = state.contracts;
+        self.loans = state.loans;
+        self.policies = state.policies;
+        self.futures = state.futures;
+        self.encounters = state.encounters;
+        self.treasury = state.treasury;
+        self.next_trader_id = state.next_trader_id;
+        self.next_patrol_id = state.next_patrol_id;
+        self.next_contract_id = state.next_contract_id;
+        self.next_loan_id = state.next_loan_id;
+        // A restored world starts a fresh session: no queued commands, no stale
+        // errors, and an empty event log (the events of the saved run are history).
+        self.commands.clear();
+        self.last_errors.clear();
+        self.events.clear();
+        Ok(())
     }
 
     pub fn snapshot(&self) -> Snapshot<'_> {
@@ -805,7 +962,7 @@ impl World {
                 }
                 // Check hold capacity (in mass units).
                 let unit_mass = reg.commodity(commodity).unit_mass;
-                let capacity = reg.ship(self.traders[idx].ship).cargo_capacity;
+                let capacity = self.hold_capacity_of(idx);
                 let used: u32 = self.traders[idx]
                     .cargo
                     .iter()
@@ -1105,6 +1262,13 @@ impl World {
                     .position(|p| p.id == pirate)
                     .ok_or(CommandError::UnknownPatrol)?;
                 let at = self.pirates[pi].docked_at();
+                // The reporter must be where the kill happened. Without this the
+                // command accepts any pirate id in the galaxy: a client could
+                // report kills it never flew. Both sides must be docked in the
+                // same system — a pirate in transit is not in anyone's fight.
+                if at.is_none() || at != Some(self.docked_system(idx)?) {
+                    return Err(CommandError::PatrolElsewhere);
+                }
                 self.pirates.remove(pi);
                 self.piracy_stats.pirates_destroyed += 1;
 
@@ -1183,7 +1347,7 @@ impl World {
                 let idx = self.owned_trader_index(trader, player)?;
                 // Scoop as much as the hold can carry (mass-limited), free of charge.
                 let unit_mass = reg.commodity(commodity).unit_mass.max(1);
-                let capacity = reg.ship(self.traders[idx].ship).cargo_capacity;
+                let capacity = self.hold_capacity_of(idx);
                 let used: u32 = self.traders[idx]
                     .cargo
                     .iter()
@@ -1195,6 +1359,126 @@ impl World {
                     return Err(CommandError::OverCapacity);
                 }
                 *self.traders[idx].cargo.entry(commodity).or_insert(0) += scooped;
+                Ok(())
+            }
+
+            Command::BuyEquipment { player, trader, equipment } => {
+                let idx = self.owned_trader_index(trader, player)?;
+                let sys = self.docked_system(idx)?;
+                if equipment.index() >= reg.equipment_count() {
+                    return Err(CommandError::UnknownEquipment);
+                }
+                let def = reg.equipment(equipment);
+                // The tech ladder: a station sells only what it is industrial
+                // enough to build. This is what makes the top of the ladder a
+                // destination rather than a line item.
+                if def.tech_level > reg.system(sys).tech_level {
+                    return Err(CommandError::TechLevelTooLow);
+                }
+                if self.traders[idx].has(equipment) {
+                    return Err(CommandError::AlreadyFitted);
+                }
+                if self.traders[idx].capital < def.price {
+                    return Err(CommandError::InsufficientFunds);
+                }
+                self.traders[idx].capital -= def.price;
+                self.traders[idx].equipment.insert(equipment);
+                let name = def.name.clone();
+                let price = def.price;
+                self.log_event(
+                    EventCategory::System,
+                    Some(sys),
+                    format!("trader {} fitted {name} for {price}cr", trader.0),
+                );
+                Ok(())
+            }
+
+            Command::SellEquipment { player, trader, equipment } => {
+                let idx = self.owned_trader_index(trader, player)?;
+                let sys = self.docked_system(idx)?;
+                if equipment.index() >= reg.equipment_count() {
+                    return Err(CommandError::UnknownEquipment);
+                }
+                if !self.traders[idx].equipment.remove(&equipment) {
+                    return Err(CommandError::NotFitted);
+                }
+                let def = reg.equipment(equipment);
+                let refund = def.price * RESALE_NUMERATOR / RESALE_DENOMINATOR;
+                self.traders[idx].capital += refund;
+                let name = def.name.clone();
+                self.log_event(
+                    EventCategory::System,
+                    Some(sys),
+                    format!("trader {} sold {name} back for {refund}cr", trader.0),
+                );
+                Ok(())
+            }
+
+            Command::BuyFuel { player, trader, tenths } => {
+                if tenths == 0 {
+                    return Err(CommandError::ZeroQuantity);
+                }
+                let idx = self.owned_trader_index(trader, player)?;
+                self.docked_system(idx)?;
+                let station = self.station.ok_or(CommandError::ServiceUnavailable)?;
+                let cost = station.fuel_price * tenths as i64;
+                if self.traders[idx].capital < cost {
+                    return Err(CommandError::InsufficientFunds);
+                }
+                // The sim moves the money; the cockpit, which owns the tank, adds
+                // the fuel — the same split as reporting a kill from a fight the
+                // flight layer resolved.
+                self.traders[idx].capital -= cost;
+                Ok(())
+            }
+
+            Command::Confiscate { player, trader } => {
+                let idx = self.owned_trader_index(trader, player)?;
+                let sys = self.docked_system(idx).ok();
+                // Every illegal good goes, in one seizure. Confiscation is the
+                // loss; the bounty on the pilot's head is the flight layer's to
+                // apply, the same split as reporting a kill.
+                let seized: Vec<(CommodityId, u32)> = self.traders[idx]
+                    .cargo
+                    .iter()
+                    .filter(|(c, _)| reg.commodity(**c).illegal)
+                    .map(|(c, q)| (*c, *q))
+                    .collect();
+                if seized.is_empty() {
+                    return Err(CommandError::NoContraband);
+                }
+                let mut units = 0;
+                for (c, q) in seized {
+                    self.traders[idx].cargo.remove(&c);
+                    units += q;
+                }
+                self.log_event(
+                    EventCategory::System,
+                    sys,
+                    format!("trader {} lost {units} units of contraband to a police scan", trader.0),
+                );
+                Ok(())
+            }
+
+            Command::BuyMissiles { player, trader, count } => {
+                if count == 0 {
+                    return Err(CommandError::ZeroQuantity);
+                }
+                let idx = self.owned_trader_index(trader, player)?;
+                self.docked_system(idx)?;
+                let station = self.station.ok_or(CommandError::ServiceUnavailable)?;
+                // Ordnance with nowhere to go: a rack has to be fitted first.
+                let has_rack = self.traders[idx].equipment.iter().any(|e| {
+                    matches!(reg.equipment(*e).kind, EquipmentKind::MissileRack { .. })
+                });
+                if !has_rack {
+                    return Err(CommandError::NoMissileRack);
+                }
+                let cost = station.missile_price * count as i64;
+                if self.traders[idx].capital < cost {
+                    return Err(CommandError::InsufficientFunds);
+                }
+                self.traders[idx].capital -= cost;
                 Ok(())
             }
         }
@@ -2180,7 +2464,7 @@ impl World {
             // Otherwise, look for a profitable outbound trade.
             let capital = self.traders[t].capital;
             let ship = self.traders[t].ship;
-            let capacity = reg.ship(ship).cargo_capacity;
+            let capacity = self.hold_capacity_of(t);
 
             let risk_aversion = self.risk_aversion;
             let plan = {

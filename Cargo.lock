@@ -2525,6 +2525,9 @@ dependencies = [
  "drift-mods",
  "drift-sim",
  "glam",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

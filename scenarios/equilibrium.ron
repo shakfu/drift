@@ -71,4 +71,12 @@
         max_quantity: 40,
         max_futures: 3,
     )),
+    // What a station charges a docked pilot. Docking used to top up the tank and
+    // refill the missile rack for nothing, which removed the running cost that
+    // makes a long jump a decision at all. 30cr per tenth of a light-year puts a
+    // full 7.0 LY tank at 2,100cr — real money against a 5,000cr starting stake.
+    station: Some((
+        fuel_price: 30,
+        missile_price: 200,
+    )),
 )

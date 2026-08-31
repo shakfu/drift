@@ -32,9 +32,19 @@ A galaxy of star systems, each a specialized marketplace, is loaded entirely fro
 
 ### Play & flight
 
-- **3-D flight (Bevy), Oolite-style** — fly your own ship in-system with **Oolite controls** (roll/pitch on the arrows, yaw on `,`/`.`, a set-and-hold throttle with a zero detent, a `J` torus-drive fast-cruise that mass-locks near enemies). You arrive at a **witchpoint 12 km out** and fly the **inbound corridor** to the station: about twenty seconds on the torus drive, ninety on engines, and the stretch on which pirates interdict you — every contact inside scanner range mass-locks the drive and drops you back to engine speed, so the crossing is a gauntlet rather than a commute. Dock at a slowly-rotating **Coriolis station** to trade over the live market, and **hyperspace-jump between systems on a fuel budget** — jumps cost fuel by distance and are refused when the tank is short; docking refuels. A full **instrument HUD** frames the cockpit: a contact scanner, hull/shield/speed/throttle/fuel/laser-temperature gauges, roll and pitch indicators, a compass to the station, a locked-target data panel, and a centre gunsight. Ship hulls are **data-driven** (`ShipDef.visual`): the Oolite-ish roster — a Cobra Mk III for you, Vipers for the navy, pirate raiders, Python freighters — renders as faceted metallic hulls with engine glow, and a mod can add a ship's look with no client change.
+- **3-D flight (Bevy), Oolite-style** — fly your own ship in-system with **Oolite controls** (roll/pitch on the arrows, yaw on `,`/`.`, a set-and-hold throttle with a zero detent, a free `J` torus-drive fast-cruise that mass-locks near enemies, and bought `I` fuel injectors that burn fuel and work *inside* mass-lock). You arrive at a **witchpoint 12 km out** and fly the **inbound corridor** to the station: about twenty seconds on the torus drive, ninety on engines, and the stretch on which pirates interdict you — every contact inside scanner range mass-locks the drive, so the crossing is a gauntlet rather than a commute. **Docking is a skill test**: thread the slowly-rotating **Coriolis station**'s slot, nose down the axis, wings matched to the aperture, slow — get it wrong and you bounce off the hull for real damage, and the HUD names the one thing you have wrong. (A **docking computer** is on the ladder for when you have had enough of that.) **Hyperspace-jump between systems on a fuel budget** — jumps cost fuel by distance, are refused when the tank is short, and are charged only once the jump actually happens. A full **instrument HUD** frames the cockpit: a contact scanner, hull/shield/speed/throttle/fuel/laser-temperature/**energy** gauges, roll and pitch indicators, a compass to the station, a locked-target data panel, and a centre gunsight. Ship hulls are **data-driven** (`ShipDef.visual`) — and so is how they *fly*: hull, shield, top speed and thrust all come from the `ShipDef`, so a Python lumbers where a raider darts.
 
-- **Real-time combat, Elite-style** — lock a target (`T`) and the HUD paints a reticle and a **lead pip** marking exactly where to aim a fixed weapon at a moving ship; cycle four weapons (a **gimballed** Pulse that auto-tracks within a cone, a heavy fixed Cannon, a Scatter, and a continuous **beam laser**), each with a **laser temperature** that overheats and cuts out under sustained fire. Fire **homing missiles** (`M`) and defeat incoming ones with **ECM** (`E`). The **navy fights alongside** you against pirates — but shoot the police and your **bounty** climbs Clean → Offender → Fugitive, at which point they turn and hunt you. Destroyed pirates spill drifting **cargo canisters** you scoop up and sell. Kills and losses **report back to the sim** — a downed pirate is removed from the galaxy and pays its bounty; your death destroys the trader (cargo lost) and pays insurance — through the same validated command pipeline as everything else, so the determinism firewall holds.
+- **A career that persists** — **docking saves**, and launching resumes. A save carries the content fingerprint, scenario and seed it was made against and is refused rather than forced into a galaxy it does not fit; a resumed run is proved to continue byte-identically. That is what makes the rest of this a ladder rather than a sandbox.
+
+- **The equipment ratchet** — a known price list you save toward, gated on each system's **tech level**, so the top rungs are a reason to fly somewhere. A new pilot has a pulse laser and nothing else. The cargo scoop (turns a kill into a payday), missile rack, heavy cannon, cargo bay extension, scatter laser, fuel injectors, ECM, docking computer and beam laser are all purchases — and fuel and ordnance are bought at the outfitter rather than handed out on docking. Equipment lives on the trader in the simulation, so a career's kit rides the save file and the network wire for free.
+
+- **Real-time combat, Elite-style** — lock a target (`T`) and the HUD paints a reticle and a **lead pip** marking exactly where to aim a fixed weapon at a moving ship; cycle the weapons you have bought (a **gimballed** Pulse that auto-tracks within a cone, a heavy fixed Cannon, a Scatter, and a continuous **beam laser**), each with a **laser temperature** that overheats under sustained fire. Shields, lasers and ECM all draw on **one energy bank**, so every trigger pull is taken against your own shield recovery — the decision, rather than the rate limit, that made Elite's firefights tense. Hostiles have **nerve**: they break off and run when hurt, at a hull fraction that depends on the hull they fly, and they are flown through the same physics you are, so they carry inertia and can be *out-flown* rather than only out-shot. The **navy fights alongside** you — but shoot the police and your **bounty** climbs Clean → Offender → Fugitive. A **combat rating** (Harmless → Elite, on a doubling kill count) is the score, and it persists.
+
+- **Contraband and the law** — two of the seven goods are illegal, and worth what they are worth *because* carrying them is a crime. A navy ship that stays alongside you in a well-governed system runs your hold: contraband is seized and the bounty goes on your head. Anarchies do not scan, which is exactly where the contraband is traded. Systems read as places — economy, **tech level**, **government**, danger, and a line of flavour.
+
+- **Sound** — synthesized at startup as in-memory WAVs (a laser is a falling square wave, an explosion is filtered noise), so the repository stays text and the audio is as deterministic as the rest of the simulation.
+
+- **A galaxy from a seed** — `make generate` (or `drift-cli generate`) builds a validated galaxy of any size as ordinary RON content. The hard part is not scattering systems: Drift's traders move goods one jump at a time, so the generator's contract is that **every producer has a consumer one jump away**, asserted over hundreds of seeds. Tech level, government and danger fall out of distance from the galactic centre, so the frontier is poor, lawless, and where the contraband is.
 
 - **Interactive trader (CLI)** — play the living galaxy as text: buy low, run cargo through pirate space, fight or flee, sell high, take out loans and contracts.
 
@@ -83,12 +93,20 @@ The real-time flight layer never mutates the simulation directly. It reads sim s
 make test                 # full workspace test suite (must stay green)
 make validate             # load + link the bundled mods, report errors
 make run                  # run the equilibrium scenario (override: make run TICKS=5000 SEED=7)
+make generate SYSTEMS=128 # generate a galaxy from a seed, as RON content
 
 # Fly and fight in 3-D (Bevy; behind the `gui` feature). Oolite-style controls:
-# arrows roll/pitch, ,/. yaw, W/S throttle, J torus-drive, A fire, Tab cycle weapon,
-# T target-lock, M missile, E ECM, Space dock, 1-9 jump. Use the lawless frontier
-# scenario for immediate pirate contact:
-cargo run -p drift-flight --features gui -- scenarios/frontier.ron
+# arrows roll/pitch, ,/. yaw, W/S throttle, J torus-drive, I injectors, A fire,
+# Tab cycle weapon, T target-lock, M missile, E ECM, Space dock (thread the slot),
+# O market/outfitter, 1-9 jump. Docking saves your career; DRIFT_SAVE picks the
+# file. Use the lawless frontier scenario for immediate pirate contact:
+make play SCENARIO=scenarios/frontier.ron
+
+# If that reports "Unable to find a GPU" when you know you have one: a debug build
+# of wgpu requests the Vulkan validation layer, and if the loader cannot load it,
+# instance creation fails outright. `make play` sets WGPU_VALIDATION=0 and
+# WGPU_DEBUG=0 for you; running the binary directly does not, so pass them
+# yourself.
 
 # Play the living galaxy as a trader (interactive text): buy low, run cargo through
 # pirate space, fight or flee, sell high, take loans/contracts. Try the lawless

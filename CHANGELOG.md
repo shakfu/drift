@@ -10,6 +10,107 @@ pre-1.0 and unreleased; everything below is development toward the first release
 
 ### Added
 
+Progression — the ratchet (REVIEW.md items 1-5)
+
+- **Persistence.** Docking writes the career to disk and launching resumes it.
+  `drift_economy::WorldState` is the world's mutable state made owned and
+  round-trippable — the deserializable twin of the borrow-only `Snapshot` — with
+  `World::save_state`/`load_state`; `drift_flight::save` adds the cockpit half
+  (fuel, ordnance, bounty, kills) and an atomic write. A save carries the
+  `Registry::content_hash`, scenario and seed it was made against and is *refused*
+  on a mismatch rather than forced into a galaxy it does not fit. A resumed run is
+  proved byte-identical to the run it continues. `start_session` no longer
+  hardcodes seed 42 / Lave / 5,000 cr: the seed is the scenario's own, overridable
+  with `DRIFT_SEED`, and the save file with `DRIFT_SAVE`.
+- **Ships fight the way their data says.** Flight-layer health and handling now
+  come from `ShipDef` — `hull`, `combat.shield`/`shield_regen`, `max_speed`,
+  `combat.acceleration` — instead of one hardcoded `Health::new(40, 20, 1)` for
+  every pirate and one global `MAX_SPEED` for everything that flies. Ships were
+  data-driven in appearance only: a Sidewinder and an Anaconda looked different
+  and fought identically. The scaling is expressed *relative to the Cobra Mk III*
+  (`Handling::from_stats`, `Health::from_stats`), so the reference hull keeps
+  exactly the numbers the corridor was laid out against and only the other hulls
+  change. NPC closing and orbit speeds became fractions of each ship's own top
+  speed for the same reason.
+- **The equipment ratchet, gated on tech level.** A new `EquipmentDef` schema
+  (`mods/core/equipment/`), `EquipmentId`, and `Command::BuyEquipment` /
+  `SellEquipment`, with equipment held on the `Trader` — it is bought with money,
+  and money is the simulation's, so a career's kit rides the snapshot, the save
+  and the wire for free. `SystemDef` gained `tech_level`, and a station stocks
+  only what it is industrial enough to build, so the top of the ladder is a reason
+  to fly somewhere. A new pilot has a pulse laser and nothing else; the cargo
+  scoop, missile rack, cannon, cargo bay, scatter laser, fuel injectors, ECM,
+  docking computer and beam laser are all purchases, and each one gates a
+  capability that used to be free at tick zero. Docking no longer refuels and
+  rearms for nothing: `ScenarioDef.station` prices fuel and ordnance
+  (`Command::BuyFuel` / `BuyMissiles`), defaulting to `None` so older scenarios
+  are unchanged. Fitted cargo bays widen the hold everywhere it is checked
+  (`World::hold_capacity`). Fuel injectors return as what they always were in
+  Oolite — a fuel-burning combat boost, held on `I`, that works *inside*
+  mass-lock, distinct from the free torus drive.
+- **Docking is a skill test.** `drift_flight::docking` replaces "within 20 units
+  of the station centre, press Space" with a four-part approach through the
+  rotating aperture: be at the slot, nose into it, match its roll, and be slow.
+  A refused approach names the one thing that is wrong so the HUD can talk a pilot
+  in; flying into the structure costs hull, scaled by impact speed. And *that* is
+  what makes the docking computer worth 3,000 cr.
+- **A combat rating.** `drift_flight::rating`: Elite's title ladder, Harmless to
+  Elite, on a doubling kill count, shown on the HUD with the next rung and
+  persisted with the career. Distinct from legal status, which Drift already had.
+
+Combat — decisions rather than rate limits (REVIEW.md items 6-7)
+
+- **One contested energy bank.** `drift_flight::energy`: shields, lasers and ECM
+  all draw on a single reserve sized from the hull's own stats, so every trigger
+  pull is taken against your own shield recovery. Hull, shield and laser heat were
+  three pools that never competed, which made firing a rate limit rather than a
+  decision. The heat model stays — it answers how long you may hold the trigger,
+  where energy answers how much you can afford to shoot at all.
+- **NPCs with nerve, that can be out-flown.** `drift_flight::ai`: a hostile now
+  picks a stance (hold / close / orbit / flee), breaks off and runs below a hull
+  fraction derived from the hull it flies — a raider loses its nerve at 39%, a
+  Navy Frigate at 25% — and stops shooting when it runs, so breaking off is
+  legible from the cockpit. NPCs are steered through `Ship::step` with the same
+  `Controls` a player pushes instead of having their position written directly, so
+  they carry inertia and turn at their own hull's rate.
+- **Contraband and police scans.** `CommodityDef.illegal` and `SystemDef.government`
+  (Elite's 0-7 scale); narcotics and firearms in the core content, traded on the
+  lawless worlds. A navy ship that stays alongside you in a policed system runs
+  your hold: `Command::Confiscate` seizes every illegal good and the bounty goes
+  on your head. Anarchies do not scan, which is exactly why the contraband is
+  there. The market panel flags illegal goods at the point of purchase.
+- **Sound.** `drift_flight::sound` synthesizes every clip at startup as an
+  in-memory WAV — a laser is a falling square wave, an explosion is filtered noise
+  — so the repository stays text and the audio is as deterministic as everything
+  else. Wired to firing, taking a hit, explosions, docking clearance, promotion
+  and hyperspace.
+- **A procedural galaxy.** `drift_mods::generate` and `drift-cli generate` build a
+  galaxy of any size from a seed, as ordinary RON content that goes through the
+  same loader and validation as a hand-authored mod. The hard part is not
+  scattering systems: Drift's traders move goods one jump at a time, so a producer
+  with no neighbouring consumer is a dead market. Roles are assigned round-robin
+  over a breadth-first walk and then *repaired*, and the invariant is asserted over
+  hundreds of seeds and at awkward sizes. Tech level, government and danger fall
+  out of distance from the galactic centre, so the frontier is poor, lawless and
+  where the contraband is.
+- **System flavour text** (`SystemDef.description`), the last third of Elite's
+  three-token legibility, on the HUD alongside danger, tech level and government.
+
+### Fixed
+
+- **Scooped cargo is no longer partially destroyed.** `scoop_cargo` checked only
+  that *some* room existed, then queued the canister's full quantity and despawned
+  it, while `Command::ScoopCargo` clamped to what fitted and returned `Ok` — so
+  flying over a 3-unit canister with 1 unit of room silently lost 2. The client
+  now takes only what fits and leaves the remainder drifting.
+- **Jump fuel is charged only when the jump happens.** `jump_input` debited the
+  tank and *then* queued `Command::Jump`, so a refused jump still cost fuel. The
+  cost is now settled in `sync_system` against what the simulation actually did.
+- **`Command::DestroyedPirate` requires the pirate to be in the reporting trader's
+  system.** It matched by id across the whole galaxy, so a client could claim every
+  bounty in the galaxy without flying. New `CommandError::PatrolElsewhere`.
+- The `player_fire` doc comment said the fire key was `F`; it is `A`.
+
 Flight — the inbound corridor
 
 - **The journey.** The station now sits `STATION_DISTANCE` (12 km) down a corridor

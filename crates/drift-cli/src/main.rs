@@ -87,6 +87,27 @@ enum Command {
         #[arg(long, default_value_t = 2000)]
         max_ticks: u64,
     },
+    /// Generate a galaxy of systems from a seed, as RON content.
+    ///
+    /// The output is ordinary content: it goes through the same loader and the
+    /// same link-time validation as a hand-authored mod.
+    Generate {
+        /// How many systems.
+        #[arg(long, default_value_t = 64)]
+        systems: usize,
+        #[arg(long, default_value_t = 1)]
+        seed: u64,
+        /// Id namespace for the generated systems.
+        #[arg(long, default_value = "gen")]
+        namespace: String,
+        /// How many nearest neighbours each system links to, before the graph is
+        /// repaired for connectivity and for the production chain.
+        #[arg(long, default_value_t = 3)]
+        links: usize,
+        /// Write here instead of to stdout.
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
     /// Play the living galaxy as a trader (interactive).
     Play {
         #[arg(long, default_value = "mods/")]
@@ -161,6 +182,7 @@ fn main() -> Result<()> {
             // Build a zero-trader session too, so economy-level validation (e.g.
             // industries referencing untraded commodities) runs. No ship needed.
             let probe = ScenarioDef {
+                station: None,
                 name: "validate-probe".into(),
                 seed: 0,
                 ticks: 0,
@@ -327,6 +349,41 @@ fn main() -> Result<()> {
                 enc.survivors(1),
                 per_side
             );
+        }
+
+        Command::Generate { systems, seed, namespace, links, out } => {
+            let params = drift_mods::GalaxyParams {
+                count: systems,
+                seed,
+                namespace,
+                links,
+                pricing: "supply_demand_v1".into(),
+            };
+            let galaxy = drift_mods::generate(&params);
+            // The generator's contract, checked before anything is written: every
+            // producer has a consumer one jump away. A galaxy that fails this
+            // links fine and then quietly runs dead markets.
+            let stranded = drift_mods::generate::check_chain(&galaxy);
+            if !stranded.is_empty() {
+                anyhow::bail!(
+                    "generator produced {} stranded system(s) at seed {seed}: {:?}",
+                    stranded.len(),
+                    stranded.iter().map(|i| &galaxy[*i].id).collect::<Vec<_>>()
+                );
+            }
+            let text = drift_mods::generate::to_ron(&galaxy, seed);
+            match out {
+                Some(path) => {
+                    if let Some(dir) = path.parent() {
+                        std::fs::create_dir_all(dir)
+                            .with_context(|| format!("creating {}", dir.display()))?;
+                    }
+                    std::fs::write(&path, &text)
+                        .with_context(|| format!("writing {}", path.display()))?;
+                    println!("wrote {} systems to {}", galaxy.len(), path.display());
+                }
+                None => print!("{text}"),
+            }
         }
 
         Command::Play {

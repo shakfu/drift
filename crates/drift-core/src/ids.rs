@@ -51,6 +51,10 @@ typed_id!(
     /// Handle for a production recipe.
     RecipeId
 );
+typed_id!(
+    /// Handle for a piece of ship equipment (an outfitter item).
+    EquipmentId
+);
 
 /// Bidirectional string <-> `u32` table.
 ///

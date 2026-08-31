@@ -9,9 +9,9 @@
 //! The route decision is the pure [`choose_trade`]; movement and execution live
 //! in the world, which has the galaxy graph and ship data.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use drift_core::{CommodityId, Money, Quantity, ShipId, SystemId, Tick};
+use drift_core::{CommodityId, EquipmentId, Money, Quantity, ShipId, SystemId, Tick};
 use serde::{Deserialize, Serialize};
 
 use crate::command::{Owner, PlayerId};
@@ -59,6 +59,15 @@ pub struct Trader {
     pub location: TraderLocation,
     /// Held goods, by commodity. `BTreeMap` for deterministic iteration.
     pub cargo: BTreeMap<CommodityId, Quantity>,
+    /// Equipment fitted to this ship (see `drift_data::EquipmentDef`).
+    ///
+    /// Owned by the *simulation* rather than the cockpit, because buying is a
+    /// money transaction and money lives here — which also means a career's kit
+    /// rides the snapshot, the save file and the wire for free. `BTreeSet` for
+    /// deterministic iteration. NPC traders carry none; the ladder is the
+    /// player's (REVIEW.md 3.2).
+    #[serde(default)]
+    pub equipment: BTreeSet<EquipmentId>,
 }
 
 impl Trader {
@@ -71,6 +80,7 @@ impl Trader {
             capital,
             location: TraderLocation::Docked(at),
             cargo: BTreeMap::new(),
+            equipment: BTreeSet::new(),
         }
     }
 
@@ -88,6 +98,11 @@ impl Trader {
 
     pub fn cargo_units(&self) -> u32 {
         self.cargo.values().copied().sum()
+    }
+
+    /// Whether this ship has `item` fitted.
+    pub fn has(&self, item: EquipmentId) -> bool {
+        self.equipment.contains(&item)
     }
 }
 

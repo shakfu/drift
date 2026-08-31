@@ -1,5 +1,11 @@
 // The galaxy: 8 systems, each specialized. A system trades exactly the commodities
 // in its `initial_stock` (which is also each good's equilibrium/price anchor).
+//
+// `tech_level` (0-15) is what the outfitter stocks against: an item is for sale
+// only where the tech level is at or above its own. The ladder is laid out so the
+// top rungs — the docking computer at 7, the beam laser at 8 — are out at the
+// industrial worlds and the rich frontier hub, and the mining camps you start
+// near sell nothing but the basics. Buying up is a reason to travel.
 // Producers are graph-adjacent to consumers of the same good, because NPC traders
 // move goods one jump at a time.
 [
@@ -8,55 +14,65 @@
      industries: ["core:farming", "core:use_machinery"],
      connections: ["core:leesti", "core:orerve", "core:zaonce", "core:xexedi"],
      initial_stock: [(commodity: "core:food", qty: 300), (commodity: "core:machinery", qty: 200)],
-     pricing: "supply_demand_v1"),
+     pricing: "supply_demand_v1", tech_level: 5, government: 5,
+     description: "A green and pleasant world, and everybody's first port."),
 
     // Agricultural: grows food, buys luxuries.
     (id: "core:diso", name: "Diso", position: (10.0, -14.0),
      industries: ["core:farming", "core:consume_luxuries"],
      connections: ["core:reorte", "core:tionisla", "core:orerve"],
      initial_stock: [(commodity: "core:food", qty: 300), (commodity: "core:luxuries", qty: 200)],
-     pricing: "supply_demand_v1"),
+     pricing: "supply_demand_v1", tech_level: 4, government: 4,
+     description: "Farms to the horizon and a customs office nobody staffs."),
 
     // Mining: extracts ore, buys food.
     (id: "core:leesti", name: "Leesti", position: (8.0, 6.0),
      industries: ["core:mining", "core:eat_food"],
      connections: ["core:lave", "core:zaonce"],
      initial_stock: [(commodity: "core:ore", qty: 300), (commodity: "core:food", qty: 200)],
-     pricing: "supply_demand_v1"),
+     pricing: "supply_demand_v1", tech_level: 3, government: 3,
+     description: "A mining camp that grew a spaceport by accident."),
 
     // Mining: extracts ore, buys food. A rough frontier world.
     (id: "core:orerve", name: "Orerve", position: (6.0, -6.0),
      industries: ["core:mining", "core:eat_food"],
      connections: ["core:lave", "core:zaonce", "core:diso"],
-     initial_stock: [(commodity: "core:ore", qty: 300), (commodity: "core:food", qty: 200)],
-     pricing: "supply_demand_v1", danger: 0.35),
+     initial_stock: [(commodity: "core:ore", qty: 300), (commodity: "core:food", qty: 200),
+                     (commodity: "core:narcotics", qty: 120), (commodity: "core:firearms", qty: 120)],
+     pricing: "supply_demand_v1", tech_level: 2, government: 1,
+     description: "Lawless rock. The ore is good and the neighbours are not.", danger: 0.35),
 
     // Refinery: smelts ore into alloys, buys food.
     (id: "core:zaonce", name: "Zaonce", position: (14.0, 0.0),
      industries: ["core:smelting", "core:eat_food"],
      connections: ["core:lave", "core:leesti", "core:orerve", "core:xexedi"],
      initial_stock: [(commodity: "core:ore", qty: 200), (commodity: "core:alloys", qty: 300), (commodity: "core:food", qty: 200)],
-     pricing: "supply_demand_v1"),
+     pricing: "supply_demand_v1", tech_level: 6, government: 6,
+     description: "Smelters run day and night. The air tastes of iron."),
 
     // Industrial: fabricates machinery from alloys.
     (id: "core:xexedi", name: "Xexedi", position: (22.0, 4.0),
      industries: ["core:fabrication"],
      connections: ["core:zaonce", "core:lave", "core:reorte", "core:tionisla"],
      initial_stock: [(commodity: "core:alloys", qty: 200), (commodity: "core:machinery", qty: 300)],
-     pricing: "supply_demand_v1", danger: 0.3),
+     pricing: "supply_demand_v1", tech_level: 8, government: 5,
+     description: "Fabrication yards. If it can be built, it is built here.", danger: 0.3),
 
     // Manufacturing: turns machinery + food into luxuries.
     (id: "core:reorte", name: "Reorte", position: (20.0, -8.0),
      industries: ["core:luxury_manufacture"],
      connections: ["core:diso", "core:tionisla", "core:xexedi"],
      initial_stock: [(commodity: "core:machinery", qty: 200), (commodity: "core:food", qty: 200), (commodity: "core:luxuries", qty: 300)],
-     pricing: "supply_demand_v1"),
+     pricing: "supply_demand_v1", tech_level: 7, government: 6,
+     description: "Where luxuries are made, by people who cannot afford them."),
 
     // Rich consumer: sinks machinery and luxuries, produces nothing. A lawless
     // frontier hub — its high-value imports draw pirates.
     (id: "core:tionisla", name: "Tionisla", position: (28.0, -4.0),
      industries: ["core:use_machinery", "core:consume_luxuries"],
      connections: ["core:diso", "core:xexedi", "core:reorte"],
-     initial_stock: [(commodity: "core:machinery", qty: 200), (commodity: "core:luxuries", qty: 200)],
-     pricing: "supply_demand_v1", danger: 0.5),
+     initial_stock: [(commodity: "core:machinery", qty: 200), (commodity: "core:luxuries", qty: 200),
+                     (commodity: "core:narcotics", qty: 60), (commodity: "core:firearms", qty: 60)],
+     pricing: "supply_demand_v1", tech_level: 9, government: 2,
+     description: "Rich, loosely governed, and full of people spending someone else's money.", danger: 0.5),
 ]

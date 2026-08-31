@@ -1,0 +1,44 @@
+// The outfitter's stock — Elite's price ladder.
+//
+// Each item is a number to save toward and a visible widening of where you can
+// survive. `tech_level` is the gate: a system only stocks items at or below its
+// own level, so the expensive rungs are a reason to fly somewhere, not just a
+// reason to have money. Mount 0 (the pulse laser) is fitted as standard on every
+// hull and is deliberately not for sale.
+[
+    (id: "core:cargo_scoop", name: "Cargo Scoop", price: 400, tech_level: 2,
+     kind: cargo_scoop,
+     description: "Collect drifting canisters. Turns a kill into a payday."),
+
+    (id: "core:missile_rack", name: "Missile Rack", price: 600, tech_level: 3,
+     kind: missile_rack(capacity: 4),
+     description: "Carries four homing missiles. Refilled when you dock."),
+
+    (id: "core:cannon", name: "Heavy Cannon", price: 1200, tech_level: 4,
+     kind: weapon(mount: 1),
+     description: "Slow, heavy, fixed forward mount. Runs hot."),
+
+    (id: "core:cargo_bay", name: "Cargo Bay Extension", price: 1800, tech_level: 4,
+     kind: cargo_bay(extra: 15),
+     description: "Fifteen more units of hold. Pays for itself on a good run."),
+
+    (id: "core:scatter", name: "Scatter Laser", price: 2000, tech_level: 5,
+     kind: weapon(mount: 2),
+     description: "Three-bolt spread. Forgiving at knife-fight range."),
+
+    (id: "core:injectors", name: "Fuel Injectors", price: 2500, tech_level: 6,
+     kind: injectors,
+     description: "Burns fuel for a combat boost. Works while mass-locked."),
+
+    (id: "core:ecm", name: "E.C.M. System", price: 1600, tech_level: 6,
+     kind: ecm,
+     description: "Detonates incoming missiles. The reason you survive a wing."),
+
+    (id: "core:docking_computer", name: "Docking Computer", price: 3000, tech_level: 7,
+     kind: docking_computer,
+     description: "Flies you into the slot. Worth every credit at 3 a.m."),
+
+    (id: "core:beam_laser", name: "Beam Laser", price: 4500, tech_level: 8,
+     kind: weapon(mount: 3),
+     description: "Continuous beam. Melts a target, and your heat sink with it."),
+]

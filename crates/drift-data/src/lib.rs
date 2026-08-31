@@ -10,16 +10,18 @@
 //! error, so typos fail at load instead of silently doing nothing.
 
 pub mod commodity;
+pub mod equipment;
 pub mod production;
 pub mod scenario;
 pub mod ship;
 pub mod system;
 
 pub use commodity::{CommodityAmount, CommodityDef};
+pub use equipment::{EquipmentDef, EquipmentKind};
 pub use production::ProductionRecipe;
 pub use scenario::{
     ContractConfig, EscortConfig, FutureConfig, InsuranceConfig, LoanConfig, NavyConfig,
-    PiracyConfig, ScenarioDef, TraderSpawn,
+    PiracyConfig, ScenarioDef, StationConfig, TraderSpawn,
 };
 pub use ship::{CombatStats, HullShape, ShipDef, ShipVisual};
 pub use system::SystemDef;

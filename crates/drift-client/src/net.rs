@@ -162,6 +162,7 @@ mod tests {
     /// appear is the one the test spawns over the network.
     fn sandbox() -> ScenarioDef {
         ScenarioDef {
+            station: None,
             name: "net-test-sandbox".into(),
             seed: 1,
             ticks: 0,

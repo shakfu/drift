@@ -59,8 +59,10 @@ fn l1(a: &[f64], b: &[f64]) -> f64 {
 /// a short jump. `_c` marks the commodity index for readers.
 fn two_system_registry() -> Arc<Registry> {
     let merged = MergedContent {
+        equipment: Vec::new(),
         scripts: vec![],
         commodities: vec![CommodityDef {
+            illegal: false,
             id: "t:food".into(),
             name: "Food".into(),
             base_price: 100,
@@ -92,6 +94,9 @@ fn two_system_registry() -> Arc<Registry> {
         ],
         systems: vec![
             SystemDef {
+                government: drift_data::system::DEFAULT_GOVERNMENT,
+                description: String::new(),
+                tech_level: drift_data::system::DEFAULT_TECH_LEVEL,
                 id: "t:a".into(),
                 name: "A".into(),
                 position: [0.0, 0.0],
@@ -105,6 +110,9 @@ fn two_system_registry() -> Arc<Registry> {
                 danger: 0.0,
             },
             SystemDef {
+                government: drift_data::system::DEFAULT_GOVERNMENT,
+                description: String::new(),
+                tech_level: drift_data::system::DEFAULT_TECH_LEVEL,
                 id: "t:b".into(),
                 name: "B".into(),
                 position: [1.0, 0.0],
@@ -134,6 +142,7 @@ fn two_system_registry() -> Arc<Registry> {
 
 fn scenario(count: u32, ship: &str, capital: i64) -> ScenarioDef {
     ScenarioDef {
+        station: None,
         name: "test".into(),
         seed: 1,
         ticks: 0,
@@ -202,8 +211,10 @@ fn price_at(world: &World, system: &str, commodity: &str) -> f64 {
 /// demand backs off as the good gets dear. No traders, no neighbours.
 fn single_system_registry(consumer_elasticity: f64) -> Arc<Registry> {
     let merged = MergedContent {
+        equipment: Vec::new(),
         scripts: vec![],
         commodities: vec![CommodityDef {
+            illegal: false,
             id: "t:x".into(),
             name: "X".into(),
             base_price: 100,
@@ -231,6 +242,9 @@ fn single_system_registry(consumer_elasticity: f64) -> Arc<Registry> {
             },
         ],
         systems: vec![SystemDef {
+            government: drift_data::system::DEFAULT_GOVERNMENT,
+            description: String::new(),
+            tech_level: drift_data::system::DEFAULT_TECH_LEVEL,
             id: "t:solo".into(),
             name: "Solo".into(),
             position: [0.0, 0.0],
@@ -446,6 +460,7 @@ fn scenario_piracy(
     risk_aversion: f64,
 ) -> ScenarioDef {
     ScenarioDef {
+        station: None,
         name: "piracy".into(),
         seed: 1,
         ticks: 0,
@@ -637,6 +652,7 @@ fn pirate_fleet_can_be_depleted_without_reinforcement() {
     // No effective reinforcement: an aggressive armed fleet should grind the
     // pirates down over time.
     let scn = ScenarioDef {
+        station: None,
         name: "deplete".into(),
         seed: 7,
         ticks: 0,
@@ -687,6 +703,7 @@ fn scenario_defended(
     navy: Option<(&str, u32)>,
 ) -> ScenarioDef {
     ScenarioDef {
+        station: None,
         name: "defended".into(),
         seed: 1,
         ticks: 0,
@@ -1147,6 +1164,7 @@ fn per_tick_event_streaming_reconstructs_the_full_log() {
 /// contracts do not expire mid-test; the expiry test overrides it.
 fn scenario_contracts(deadline_ticks: u64) -> ScenarioDef {
     ScenarioDef {
+        station: None,
         name: "contracts".into(),
         seed: 1,
         ticks: 0,
@@ -1392,6 +1410,7 @@ fn contracts_expire_and_reject_late_delivery() {
 /// an unreachable shortfall threshold, bounties by a zero target.
 fn scenario_courier() -> ScenarioDef {
     ScenarioDef {
+        station: None,
         name: "courier".into(),
         seed: 1,
         ticks: 0,
@@ -1474,8 +1493,10 @@ fn courier_contracts_are_generated_and_fulfilled_on_arrival() {
 /// deterministic win — enough to drive a bounty to completion.
 fn dangerous_reg() -> Arc<Registry> {
     let merged = MergedContent {
+        equipment: Vec::new(),
         scripts: vec![],
         commodities: vec![CommodityDef {
+            illegal: false,
             id: "t:food".into(),
             name: "Food".into(),
             base_price: 100,
@@ -1501,6 +1522,9 @@ fn dangerous_reg() -> Arc<Registry> {
         ],
         systems: vec![
             SystemDef {
+                government: drift_data::system::DEFAULT_GOVERNMENT,
+                description: String::new(),
+                tech_level: drift_data::system::DEFAULT_TECH_LEVEL,
                 id: "t:a".into(),
                 name: "Aport".into(),
                 position: [0.0, 0.0],
@@ -1511,6 +1535,9 @@ fn dangerous_reg() -> Arc<Registry> {
                 danger: 0.0,
             },
             SystemDef {
+                government: drift_data::system::DEFAULT_GOVERNMENT,
+                description: String::new(),
+                tech_level: drift_data::system::DEFAULT_TECH_LEVEL,
                 id: "t:b".into(),
                 name: "Bport".into(),
                 position: [1.0, 0.0],
@@ -1557,6 +1584,7 @@ fn dangerous_reg() -> Arc<Registry> {
 
 fn scenario_bounty() -> ScenarioDef {
     ScenarioDef {
+        station: None,
         name: "bounty".into(),
         seed: 1,
         ticks: 0,
@@ -1703,6 +1731,7 @@ fn bounty_contract_accrues_kills_and_pays_out() {
 /// A lending-enabled run over the safe two-system galaxy.
 fn scenario_loans(rate_bps: u32, accrual_interval: u64, term_ticks: u64) -> ScenarioDef {
     ScenarioDef {
+        station: None,
         name: "loans".into(),
         seed: 1,
         ticks: 0,
@@ -1870,8 +1899,10 @@ fn lending_unavailable_without_a_loan_config() {
 /// into Bport is destroyed deterministically.
 fn deadly_reg() -> Arc<Registry> {
     let merged = MergedContent {
+        equipment: Vec::new(),
         scripts: vec![],
         commodities: vec![CommodityDef {
+            illegal: false,
             id: "t:food".into(),
             name: "Food".into(),
             base_price: 100,
@@ -1897,6 +1928,9 @@ fn deadly_reg() -> Arc<Registry> {
         ],
         systems: vec![
             SystemDef {
+                government: drift_data::system::DEFAULT_GOVERNMENT,
+                description: String::new(),
+                tech_level: drift_data::system::DEFAULT_TECH_LEVEL,
                 id: "t:a".into(),
                 name: "Aport".into(),
                 position: [0.0, 0.0],
@@ -1907,6 +1941,9 @@ fn deadly_reg() -> Arc<Registry> {
                 danger: 0.0,
             },
             SystemDef {
+                government: drift_data::system::DEFAULT_GOVERNMENT,
+                description: String::new(),
+                tech_level: drift_data::system::DEFAULT_TECH_LEVEL,
                 id: "t:b".into(),
                 name: "Bport".into(),
                 position: [1.0, 0.0],
@@ -1953,6 +1990,7 @@ fn deadly_reg() -> Arc<Registry> {
 
 fn scenario_insurance() -> ScenarioDef {
     ScenarioDef {
+        station: None,
         name: "insurance".into(),
         seed: 1,
         ticks: 0,
@@ -2047,8 +2085,10 @@ fn insurance_commands_are_validated() {
 /// traders, the reference price never moves — so a future settles flat.
 fn static_reg() -> Arc<Registry> {
     let merged = MergedContent {
+        equipment: Vec::new(),
         scripts: vec![],
         commodities: vec![CommodityDef {
+            illegal: false,
             id: "t:widget".into(),
             name: "Widget".into(),
             base_price: 100,
@@ -2058,6 +2098,9 @@ fn static_reg() -> Arc<Registry> {
         }],
         recipes: vec![],
         systems: vec![SystemDef {
+            government: drift_data::system::DEFAULT_GOVERNMENT,
+            description: String::new(),
+            tech_level: drift_data::system::DEFAULT_TECH_LEVEL,
             id: "t:hub".into(),
             name: "Hub".into(),
             position: [0.0, 0.0],
@@ -2083,6 +2126,7 @@ fn static_reg() -> Arc<Registry> {
 
 fn scenario_futures() -> ScenarioDef {
     ScenarioDef {
+        station: None,
         name: "futures".into(),
         seed: 1,
         ticks: 0,
@@ -2234,8 +2278,10 @@ fn grind_reg() -> Arc<Registry> {
         visual: None,
     };
     let merged = MergedContent {
+        equipment: Vec::new(),
         scripts: vec![],
         commodities: vec![CommodityDef {
+            illegal: false,
             id: "t:food".into(),
             name: "Food".into(),
             base_price: 100,
@@ -2261,6 +2307,9 @@ fn grind_reg() -> Arc<Registry> {
         ],
         systems: vec![
             SystemDef {
+                government: drift_data::system::DEFAULT_GOVERNMENT,
+                description: String::new(),
+                tech_level: drift_data::system::DEFAULT_TECH_LEVEL,
                 id: "t:a".into(),
                 name: "Aport".into(),
                 position: [0.0, 0.0],
@@ -2271,6 +2320,9 @@ fn grind_reg() -> Arc<Registry> {
                 danger: 0.0,
             },
             SystemDef {
+                government: drift_data::system::DEFAULT_GOVERNMENT,
+                description: String::new(),
+                tech_level: drift_data::system::DEFAULT_TECH_LEVEL,
                 id: "t:b".into(),
                 name: "Bport".into(),
                 position: [1.0, 0.0],
@@ -2288,6 +2340,7 @@ fn grind_reg() -> Arc<Registry> {
 
 fn scenario_grind() -> ScenarioDef {
     ScenarioDef {
+        station: None,
         name: "grind".into(),
         seed: 1,
         ticks: 0,
@@ -2461,8 +2514,10 @@ fn a_scripted_pricing_strategy_drives_the_market() {
 
     // A one-system galaxy whose market selects the scripted strategy by name.
     let merged = MergedContent {
+        equipment: Vec::new(),
         scripts: vec![],
         commodities: vec![CommodityDef {
+            illegal: false,
             id: "t:widget".into(),
             name: "Widget".into(),
             base_price: 100,
@@ -2472,6 +2527,9 @@ fn a_scripted_pricing_strategy_drives_the_market() {
         }],
         recipes: vec![],
         systems: vec![SystemDef {
+            government: drift_data::system::DEFAULT_GOVERNMENT,
+            description: String::new(),
+            tech_level: drift_data::system::DEFAULT_TECH_LEVEL,
             id: "t:hub".into(),
             name: "Hub".into(),
             position: [0.0, 0.0],
@@ -2521,13 +2579,24 @@ fn reporting_a_pirate_kill_removes_it_and_pays_bounty() {
 
     let player = PlayerId(0);
     let ship = reg.ship_id("core:cobra_mk3").unwrap();
-    let lave = reg.system_id("core:lave").unwrap();
-    w.queue_command(Command::Spawn { player, ship, at: lave, capital: 1000 });
+
+    // The report must name a pirate in the player's own system (see
+    // `CommandError::PatrolElsewhere`), so spawn the player where a pirate is.
+    assert!(!w.pirates().is_empty(), "the piracy scenario spawns pirates");
+    let (pirate, at) = w
+        .pirates()
+        .iter()
+        .find_map(|p| p.docked_at().map(|s| (p.id, s)))
+        .expect("a docked pirate to report");
+    w.queue_command(Command::Spawn { player, ship, at, capital: 1000 });
     w.tick();
     let tid = player_trader_id(&w, player);
 
-    assert!(!w.pirates().is_empty(), "the piracy scenario spawns pirates");
-    let pirate = w.pirates()[0].id;
+    assert_eq!(
+        w.pirates().iter().find(|p| p.id == pirate).and_then(|p| p.docked_at()),
+        Some(at),
+        "the pirate is still docked where the player was placed"
+    );
     let before = w.pirates().len();
     let cap_before = w.traders().iter().find(|t| t.id == tid).unwrap().capital;
 
@@ -2547,6 +2616,44 @@ fn reporting_a_pirate_kill_removes_it_and_pays_bounty() {
     w.queue_command(Command::DestroyedPirate { player, trader: tid, pirate });
     w.tick();
     assert_eq!(w.last_command_errors().first(), Some(&CommandError::UnknownPatrol));
+}
+
+#[test]
+fn a_kill_reported_for_a_pirate_in_another_system_is_rejected() {
+    // The flight layer is authoritative only for the fight the player is actually
+    // in. A report naming a pirate the player is nowhere near must be refused, or
+    // a client could claim every bounty in the galaxy without flying.
+    let reg = Arc::new(load_and_link(&core_mods_path(), &pricing_names()).expect("core mod links"));
+    let pricing = builtin_pricing();
+    let scn = scenario_piracy(0, "core:cobra_mk3", "core:pirate", 0.0, 0.0);
+    let mut w = World::new(reg.clone(), &scn, 42, &pricing).unwrap();
+
+    let player = PlayerId(0);
+    let ship = reg.ship_id("core:cobra_mk3").unwrap();
+    let lave = reg.system_id("core:lave").unwrap();
+    w.queue_command(Command::Spawn { player, ship, at: lave, capital: 1000 });
+    w.tick();
+    let tid = player_trader_id(&w, player);
+
+    let elsewhere = w
+        .pirates()
+        .iter()
+        .find(|p| p.docked_at().is_some_and(|s| s != lave))
+        .expect("a pirate docked somewhere other than Lave")
+        .id;
+    let before = w.pirates().len();
+    let cap_before = w.traders().iter().find(|t| t.id == tid).unwrap().capital;
+
+    w.queue_command(Command::DestroyedPirate { player, trader: tid, pirate: elsewhere });
+    w.tick();
+
+    assert_eq!(w.pirates().len(), before, "the distant pirate is untouched");
+    assert_eq!(
+        w.traders().iter().find(|t| t.id == tid).unwrap().capital,
+        cap_before,
+        "no bounty is paid for a kill the player did not make"
+    );
+    assert_eq!(w.last_command_errors().first(), Some(&CommandError::PatrolElsewhere));
 }
 
 #[test]
@@ -2579,4 +2686,276 @@ fn reporting_player_death_destroys_the_trader_and_pays_insurance() {
     assert_eq!(w.piracy_stats().traders_lost, 1);
     assert_eq!(t.capital, cap_before + 4000, "insurance pays out on the loss");
     assert!(w.policies().is_empty(), "the policy is consumed");
+}
+
+// ---------------------------------------------------------------------------
+// N: the equipment ratchet — a price ladder gated on a system's tech level.
+// ---------------------------------------------------------------------------
+
+/// A world on the bundled content, with the player spawned at `system` and enough
+/// capital to shop.
+fn outfitting_world(system: &str, capital: i64) -> (Arc<Registry>, World, PlayerId, TraderId) {
+    let reg = Arc::new(load_and_link(&core_mods_path(), &pricing_names()).expect("core mod links"));
+    let pricing = builtin_pricing();
+    let mut scn = scenario(0, "core:cobra_mk3", capital);
+    scn.station = Some(drift_data::StationConfig { fuel_price: 30, missile_price: 200 });
+    let mut w = World::new(reg.clone(), &scn, 42, &pricing).unwrap();
+    let player = PlayerId(0);
+    let ship = reg.ship_id("core:cobra_mk3").unwrap();
+    let at = reg.system_id(system).unwrap();
+    w.queue_command(Command::Spawn { player, ship, at, capital });
+    w.tick();
+    let tid = player_trader_id(&w, player);
+    (reg, w, player, tid)
+}
+
+fn capital_of(w: &World, tid: TraderId) -> i64 {
+    w.traders().iter().find(|t| t.id == tid).unwrap().capital
+}
+
+#[test]
+fn equipment_is_bought_at_a_station_that_stocks_it() {
+    // Xexedi is tech level 8, so it stocks the beam laser (tech level 8).
+    let (reg, mut w, player, tid) = outfitting_world("core:xexedi", 20_000);
+    let beam = reg.equipment_id("core:beam_laser").expect("core defines a beam laser");
+    let price = reg.equipment(beam).price;
+    let before = capital_of(&w, tid);
+
+    w.queue_command(Command::BuyEquipment { player, trader: tid, equipment: beam });
+    w.tick();
+
+    let t = w.traders().iter().find(|t| t.id == tid).unwrap();
+    assert!(t.has(beam), "the laser is fitted");
+    assert_eq!(t.capital, before - price, "and paid for");
+
+    // Buying the same item twice is refused rather than charged for twice.
+    w.queue_command(Command::BuyEquipment { player, trader: tid, equipment: beam });
+    w.tick();
+    assert_eq!(w.last_command_errors().first(), Some(&CommandError::AlreadyFitted));
+    assert_eq!(capital_of(&w, tid), before - price, "and costs nothing");
+}
+
+#[test]
+fn a_low_tech_station_does_not_stock_the_top_of_the_ladder() {
+    // The whole point of the tech gate: Orerve is a tech level 2 mining camp, so
+    // the beam laser is not for sale there at any price. This is what makes the
+    // ladder a reason to travel rather than a line item (REVIEW.md 3.2).
+    let (reg, mut w, player, tid) = outfitting_world("core:orerve", 100_000);
+    let beam = reg.equipment_id("core:beam_laser").unwrap();
+    let before = capital_of(&w, tid);
+
+    w.queue_command(Command::BuyEquipment { player, trader: tid, equipment: beam });
+    w.tick();
+
+    assert_eq!(w.last_command_errors().first(), Some(&CommandError::TechLevelTooLow));
+    assert!(!w.traders().iter().find(|t| t.id == tid).unwrap().has(beam));
+    assert_eq!(capital_of(&w, tid), before, "a refused purchase is free");
+
+    // But the cargo scoop (tech level 2) *is* stocked there.
+    let scoop = reg.equipment_id("core:cargo_scoop").unwrap();
+    w.queue_command(Command::BuyEquipment { player, trader: tid, equipment: scoop });
+    w.tick();
+    assert!(w.traders().iter().find(|t| t.id == tid).unwrap().has(scoop));
+}
+
+#[test]
+fn equipment_you_cannot_afford_is_refused() {
+    let (reg, mut w, player, tid) = outfitting_world("core:xexedi", 100);
+    let beam = reg.equipment_id("core:beam_laser").unwrap();
+    w.queue_command(Command::BuyEquipment { player, trader: tid, equipment: beam });
+    w.tick();
+    assert_eq!(w.last_command_errors().first(), Some(&CommandError::InsufficientFunds));
+    assert_eq!(capital_of(&w, tid), 100);
+}
+
+#[test]
+fn selling_equipment_back_returns_three_quarters() {
+    let (reg, mut w, player, tid) = outfitting_world("core:xexedi", 20_000);
+    let cannon = reg.equipment_id("core:cannon").unwrap();
+    let price = reg.equipment(cannon).price;
+    let before = capital_of(&w, tid);
+
+    w.queue_command(Command::BuyEquipment { player, trader: tid, equipment: cannon });
+    w.tick();
+    w.queue_command(Command::SellEquipment { player, trader: tid, equipment: cannon });
+    w.tick();
+
+    assert!(!w.traders().iter().find(|t| t.id == tid).unwrap().has(cannon));
+    // A round trip costs a quarter of the price: the ladder is a ratchet, not a
+    // savings account.
+    assert_eq!(capital_of(&w, tid), before - price / 4);
+
+    // Selling what is not fitted is refused, not a free refund.
+    w.queue_command(Command::SellEquipment { player, trader: tid, equipment: cannon });
+    w.tick();
+    assert_eq!(w.last_command_errors().first(), Some(&CommandError::NotFitted));
+}
+
+#[test]
+fn a_cargo_bay_extension_actually_widens_the_hold() {
+    // An item that does not change what the player can do is not a ratchet rung.
+    // A Cobra Mk III holds 35; the bay adds 15. Lave is tech level 5, so it
+    // stocks the bay (4) and trades food, which lets the market buy prove it.
+    let (reg, mut w, player, tid) = outfitting_world("core:lave", 50_000);
+    let bay = reg.equipment_id("core:cargo_bay").unwrap();
+    let food = reg.commodity_id("core:food").unwrap();
+    assert_eq!(w.hold_capacity(tid), Some(35));
+
+    // 40 units of food (unit mass 1) does not fit in a bare Cobra.
+    w.queue_command(Command::Buy { player, trader: tid, commodity: food, qty: 40 });
+    w.tick();
+    assert_eq!(w.last_command_errors().first(), Some(&CommandError::OverCapacity));
+
+    w.queue_command(Command::BuyEquipment { player, trader: tid, equipment: bay });
+    w.tick();
+    assert_eq!(w.hold_capacity(tid), Some(50), "the fitted bay is part of the hold");
+
+    // With the bay fitted, the same purchase goes through.
+    w.queue_command(Command::Buy { player, trader: tid, commodity: food, qty: 40 });
+    w.tick();
+    assert_eq!(
+        w.traders().iter().find(|t| t.id == tid).unwrap().cargo.get(&food).copied(),
+        Some(40),
+        "the extra hold is real, not just a number on a gauge"
+    );
+}
+
+#[test]
+fn fuel_and_ordnance_are_paid_for_at_the_station() {
+    // Docking used to refuel and rearm for nothing, quietly removing the running
+    // cost that makes fuel a decision (REVIEW.md 3.2).
+    let (reg, mut w, player, tid) = outfitting_world("core:xexedi", 20_000);
+    let before = capital_of(&w, tid);
+
+    // 20 tenths of a light-year at 30cr each.
+    w.queue_command(Command::BuyFuel { player, trader: tid, tenths: 20 });
+    w.tick();
+    assert_eq!(capital_of(&w, tid), before - 600);
+
+    // Missiles need a rack: ordnance with nowhere to go is refused.
+    w.queue_command(Command::BuyMissiles { player, trader: tid, count: 4 });
+    w.tick();
+    assert_eq!(w.last_command_errors().first(), Some(&CommandError::NoMissileRack));
+
+    let rack = reg.equipment_id("core:missile_rack").unwrap();
+    let rack_price = reg.equipment(rack).price;
+    w.queue_command(Command::BuyEquipment { player, trader: tid, equipment: rack });
+    w.tick();
+    w.queue_command(Command::BuyMissiles { player, trader: tid, count: 4 });
+    w.tick();
+    assert_eq!(capital_of(&w, tid), before - 600 - rack_price - 800);
+}
+
+#[test]
+fn a_scenario_without_station_prices_offers_no_services() {
+    // The default (and every pre-existing scenario) leaves fuel free, so the old
+    // behaviour is preserved rather than silently made unaffordable.
+    let reg = Arc::new(load_and_link(&core_mods_path(), &pricing_names()).expect("core mod links"));
+    let pricing = builtin_pricing();
+    let scn = scenario(0, "core:cobra_mk3", 5_000); // station: None
+    let mut w = World::new(reg.clone(), &scn, 42, &pricing).unwrap();
+    let player = PlayerId(0);
+    let ship = reg.ship_id("core:cobra_mk3").unwrap();
+    let at = reg.system_id("core:lave").unwrap();
+    w.queue_command(Command::Spawn { player, ship, at, capital: 5_000 });
+    w.tick();
+    let tid = player_trader_id(&w, player);
+
+    w.queue_command(Command::BuyFuel { player, trader: tid, tenths: 10 });
+    w.tick();
+    assert_eq!(w.last_command_errors().first(), Some(&CommandError::ServiceUnavailable));
+    assert_eq!(capital_of(&w, tid), 5_000);
+}
+
+#[test]
+fn equipment_survives_a_save_and_restore() {
+    // A career's kit rides the snapshot because it lives on the trader, not in
+    // the cockpit — the reason for putting it in the sim at all.
+    let (reg, mut w, player, tid) = outfitting_world("core:xexedi", 20_000);
+    let ecm = reg.equipment_id("core:ecm").unwrap();
+    w.queue_command(Command::BuyEquipment { player, trader: tid, equipment: ecm });
+    w.tick();
+
+    let encoded = serde_json::to_string(&w.save_state()).unwrap();
+    let decoded: drift_economy::WorldState = serde_json::from_str(&encoded).unwrap();
+
+    let pricing = builtin_pricing();
+    let mut scn = scenario(0, "core:cobra_mk3", 20_000);
+    scn.station = Some(drift_data::StationConfig { fuel_price: 30, missile_price: 200 });
+    let mut restored = World::new(reg, &scn, 42, &pricing).unwrap();
+    restored.load_state(decoded).unwrap();
+    assert!(
+        restored.traders().iter().find(|t| t.id == tid).unwrap().has(ecm),
+        "fitted equipment comes back with the career"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// O: contraband and the law.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn a_police_scan_seizes_every_illegal_good_and_leaves_the_rest() {
+    // The point of contraband is that carrying it is itself the risk. Orerve is
+    // government 1 and stocks narcotics and firearms; food is legal everywhere.
+    let (reg, mut w, player, tid) = outfitting_world("core:orerve", 50_000);
+    let narcotics = reg.commodity_id("core:narcotics").unwrap();
+    let firearms = reg.commodity_id("core:firearms").unwrap();
+    let food = reg.commodity_id("core:food").unwrap();
+
+    for good in [narcotics, firearms, food] {
+        w.queue_command(Command::Buy { player, trader: tid, commodity: good, qty: 3 });
+        w.tick();
+    }
+    let held = |w: &World, c| {
+        w.traders().iter().find(|t| t.id == tid).unwrap().cargo.get(&c).copied().unwrap_or(0)
+    };
+    assert_eq!(held(&w, narcotics), 3, "the hold is loaded before the scan");
+
+    w.queue_command(Command::Confiscate { player, trader: tid });
+    w.tick();
+
+    assert_eq!(held(&w, narcotics), 0, "narcotics seized");
+    assert_eq!(held(&w, firearms), 0, "firearms seized");
+    assert_eq!(held(&w, food), 3, "a legal cargo is untouched");
+}
+
+#[test]
+fn a_clean_hold_cannot_be_confiscated() {
+    // Otherwise a client could report seizures that never happened, and — worse
+    // for a single player — a clean run would be punished by a bug.
+    let (reg, mut w, player, tid) = outfitting_world("core:lave", 10_000);
+    let food = reg.commodity_id("core:food").unwrap();
+    w.queue_command(Command::Buy { player, trader: tid, commodity: food, qty: 5 });
+    w.tick();
+
+    w.queue_command(Command::Confiscate { player, trader: tid });
+    w.tick();
+    assert_eq!(w.last_command_errors().first(), Some(&CommandError::NoContraband));
+    assert_eq!(
+        w.traders().iter().find(|t| t.id == tid).unwrap().cargo.get(&food).copied(),
+        Some(5),
+        "a clean hold is left alone"
+    );
+}
+
+#[test]
+fn contraband_is_only_sold_where_the_law_is_thin() {
+    // The trade has to exist for the risk to be worth taking: the low-government
+    // worlds trade it and the well-policed ones do not.
+    let reg = load_and_link(&core_mods_path(), &pricing_names()).expect("core mod links");
+    let narcotics = reg.commodity_id("core:narcotics").unwrap();
+    let markets: Vec<(u8, bool)> = reg
+        .systems()
+        .map(|s| {
+            let trades = s.initial_stock.iter().any(|(c, _)| *c == narcotics);
+            (s.government, trades)
+        })
+        .collect();
+    assert!(markets.iter().any(|(_, t)| *t), "somewhere trades contraband");
+    for (gov, trades) in markets {
+        if trades {
+            assert!(gov <= 2, "contraband markets are lawless places, not government {gov}");
+        }
+    }
 }

@@ -13,7 +13,7 @@ pub mod step;
 pub mod time;
 
 pub use hook::{NamedRegistry, UnknownStrategy};
-pub use ids::{CommodityId, Interner, RecipeId, ShipId, SystemId};
+pub use ids::{CommodityId, EquipmentId, Interner, RecipeId, ShipId, SystemId};
 pub use money::{Money, Quantity};
 pub use rng::DetRng;
 pub use step::{SimContext, Step};
