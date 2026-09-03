@@ -219,8 +219,10 @@ mod tests {
         ];
         for (name, bytes) in clips {
             let peak = bytes[44..]
-                .chunks_exact(2)
-                .map(|c| i16::from_le_bytes([c[0], c[1]]).unsigned_abs())
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|c| i16::from_le_bytes(*c).unsigned_abs())
                 .max()
                 .unwrap_or(0);
             assert!(peak > 1_000, "{name} is inaudible (peak {peak})");
@@ -231,8 +233,8 @@ mod tests {
     fn samples_never_clip_the_16_bit_range() {
         // Clipping would be audible as a crackle on top of every sound.
         for bytes in [explosion(0.6), jump(1.0), beam(0.4)] {
-            for c in bytes[44..].chunks_exact(2) {
-                let v = i16::from_le_bytes([c[0], c[1]]);
+            for c in bytes[44..].as_chunks::<2>().0 {
+                let v = i16::from_le_bytes(*c);
                 assert!(v > i16::MIN, "sample wrapped");
             }
         }
