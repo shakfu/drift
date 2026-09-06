@@ -19,7 +19,7 @@ jobs:
     name: test + lint
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # System libraries the graphical clients link against. The first block is
       # eframe/egui (`drift-client`); the second is Bevy (`drift-flight` under the
