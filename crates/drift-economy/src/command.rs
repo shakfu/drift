@@ -3,7 +3,7 @@
 //! Every action a player takes is a serializable [`Command`] queued via
 //! [`World::queue_command`](crate::World::queue_command) and applied, validated, at
 //! a tick boundary (the `command_phase`, which runs first each tick). Modelling
-//! actions this way is the load-bearing provision for multiplayer: single-player
+//! actions this way is the structural provision for multiplayer: single-player
 //! enqueues locally, a server would enqueue from the network, and in both cases the
 //! world applies commands deterministically at the tick. Commands never mutate the
 //! world directly, so they can be ordered, replayed, and rejected.

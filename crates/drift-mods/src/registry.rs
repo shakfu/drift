@@ -648,7 +648,7 @@ mod hash_tests {
 
     #[test]
     fn reordering_commodities_changes_interning_and_hash() {
-        // Interned order is load-bearing (handles are indices). A different order
+        // Interned order is structural (handles are indices). A different order
         // must be caught, because it would desync id resolution.
         let base = link_bundled(load(&mods_root()).unwrap()).content_hash();
 

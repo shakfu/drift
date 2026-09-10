@@ -1,7 +1,7 @@
 //! Navigation & legal state — the engine-agnostic rules behind fuel-limited
 //! hyperspace, the fuel injectors / torus drive, and the player's legal standing.
 //!
-//! Like [`crate::targeting`], the load-bearing logic lives here so it is unit
+//! Like [`crate::targeting`], the structural logic lives here so it is unit
 //! tested and merely *driven* by the Bevy app: how much fuel a jump costs, and
 //! how a rap sheet maps to a legal status the police react to.
 
