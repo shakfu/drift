@@ -2,7 +2,7 @@
 
 An initial Rust take on the Elite/Oolite space sim: **real-time piloted space combat and flight on top of a deep, deterministic trading economy and a mod system.** Drift began as a headless economy core and has grown into a 3-D flight client, a mod-scripting runtime, a player/mission/finance layer, and a server-authoritative multiplayer scaffold — all driven by one deterministic simulation.
 
-The architecture keeps a hard line between two clocks. The **abstract galaxy simulation** is deterministic, headless, and testable — the source of truth for the economy, piracy, and every NPC agent. The **real-time flight layer** (the Bevy client) is where you personally fly and fight. The flight layer *reads* sim state and reports outcomes back only as validated commands, so the core stays byte-for-byte deterministic no matter what happens in the cockpit. This "two clocks, one authority" firewall is the load-bearing design decision.
+The architecture keeps a hard line between two clocks. The **abstract galaxy simulation** is deterministic, headless, and testable — the source of truth for the economy, piracy, and every NPC agent. The **real-time flight layer** (the Bevy client) is where you personally fly and fight. The flight layer *reads* sim state and reports outcomes back only as validated commands, so the core stays byte-for-byte deterministic no matter what happens in the cockpit. This "two clocks, one authority" firewall is the structural design decision.
 
 ## What runs today
 
@@ -58,7 +58,7 @@ A galaxy of star systems, each a specialized marketplace, is loaded entirely fro
 
 - **Data-driven mods** — all content (commodities, recipes, systems, ships) is authored as RON and loaded through a mod-loader with dependency ordering, explicit override rules, and fail-fast link-time validation.
 
-- **Mod scripting (Rhai)** — a sandboxed, fuel-limited scripting runtime (chosen over Lua/WASM for being pure-Rust and sandboxed by construction). A Rhai-authored pricing strategy plugs into the same name seam as the built-ins: a system can name a scripted strategy exactly like `supply_demand_v1`. Scripts are declared in a mod's manifest (`[[scripts]]` with a `name`, a `.rhai` `path`, and a `kind`) and loaded from disk, so a mod adds behavior without any code change; the loader validates the script names against what content references, fail-fast like the rest of the content pipeline.
+- **Mod scripting (Rhai)** — a sandboxed, fuel-limited scripting runtime (chosen over Lua/WASM for being pure-Rust and sandboxed by construction). A Rhai-authored pricing strategy plugs into the same name layer as the built-ins: a system can name a scripted strategy exactly like `supply_demand_v1`. Scripts are declared in a mod's manifest (`[[scripts]]` with a `name`, a `.rhai` `path`, and a `kind`) and loaded from disk, so a mod adds behavior without any code change; the loader validates the script names against what content references, fail-fast like the rest of the content pipeline.
 
 - **Server-authoritative multiplayer** — a networked server (`drift-server`: TCP + length-prefixed JSON over the command pipeline) and a networked client that mirrors an authoritative `WorldView` and renders server broadcasts. On connect the client presents a **content fingerprint** and the server refuses a mod mismatch, so a divergent client fails loudly instead of silently desyncing. The player client drives a single command sink whether it is a local session or a server.
 
@@ -66,12 +66,12 @@ A galaxy of star systems, each a specialized marketplace, is loaded entirely fro
 
 | Crate           | Responsibility                                                        |
 |-----------------|-----------------------------------------------------------------------|
-| `drift-core`    | Primitives: typed ids + interning, deterministic RNG, tick, money, the `Step`/`SimContext` seam, and the `NamedRegistry` plugin seam. |
+| `drift-core`    | Primitives: typed ids + interning, deterministic RNG, tick, money, the `Step`/`SimContext` layer, and the `NamedRegistry` plugin layer. |
 | `drift-data`    | The moddable content schema (pure serde defs).                        |
 | `drift-mods`    | The mod-loader: discover, order, merge, and link content into an immutable `Registry`. |
 | `drift-economy` | The simulation: markets, pricing, production, NPC traders, piracy, contracts, and finance — the `World`. |
 | `drift-combat`  | 2-D combat model: factions, targeting AI, hitscan weapons, shields, and serializable multi-tick encounter resolution. |
-| `drift-script`  | The mod-scripting runtime (Rhai): sandboxed, fuel-limited strategies plugging into the name seam. |
+| `drift-script`  | The mod-scripting runtime (Rhai): sandboxed, fuel-limited strategies plugging into the name layer. |
 | `drift-sim`     | Session/driver façade owning a `World`: loading, command application, ticking, event draining, snapshots. |
 | `drift-proto`   | The client/server wire contract (`WorldView`, snapshots, events, commands). |
 | `drift-server`  | The authoritative networked host (TCP, std threads, no async).        |
@@ -79,9 +79,9 @@ A galaxy of star systems, each a specialized marketplace, is loaded entirely fro
 | `drift-client`  | Graphical observer + player client (egui/eframe): galaxy-map view and a Pilot panel over the command pipeline. |
 | `drift-flight`  | The 3-D flight/combat client (Bevy): in-system real-time flight, trading, and combat, behind a `gui` feature. |
 
-## The plugin seam
+## The plugin layer
 
-Behavior that mods may vary is referenced from content by *name* (`pricing: "supply_demand_v1"`) and resolved through a registry of strategies. The loader validates those names against what the engine can execute, so content fails fast on a typo. This seam is live for scripting: `drift-script` registers a Rhai-authored `Scripted` pricing strategy under a name, and a market can select it exactly like a built-in. Because the data model is fully data-addressable and versioned, further hooks (trader AI, event rules) and a determinism-hardened `wasmi` swap-in plug into the same seam with no schema or caller changes.
+Behavior that mods may vary is referenced from content by *name* (`pricing: "supply_demand_v1"`) and resolved through a registry of strategies. The loader validates those names against what the engine can execute, so content fails fast on a typo. This layer is live for scripting: `drift-script` registers a Rhai-authored `Scripted` pricing strategy under a name, and a market can select it exactly like a built-in. Because the data model is fully data-addressable and versioned, further hooks (trader AI, event rules) and a determinism-hardened `wasmi` swap-in plug into the same layer with no schema or caller changes.
 
 ## The determinism firewall
 
@@ -145,4 +145,4 @@ Mods live under `mods/<id>/` with a `manifest.toml` and RON content in `commodit
 
 ## Roadmap (not yet built)
 
-The next horizon is **M4: real-time multiplayer flight** — client prediction/rollback so several piloted ships share one authoritative server, which the current in-process flight layer does not yet do. Other planned work: more scripting hooks (trader AI, event rules) on the same `.rhai` seam; a larger galaxy and further economy depth (trade frictions/tariffs, consumer income) on top of the endogenous-capacity model; and more Oolite systems in the flight layer (station equipment and repair, witchspace misjumps, shootable traders, richer hull meshes). See `TODO.md` and `docs/dev/` for the full picture.
+The next horizon is **M4: real-time multiplayer flight** — client prediction/rollback so several piloted ships share one authoritative server, which the current in-process flight layer does not yet do. Other planned work: more scripting hooks (trader AI, event rules) on the same `.rhai` layer; a larger galaxy and further economy depth (trade frictions/tariffs, consumer income) on top of the endogenous-capacity model; and more Oolite systems in the flight layer (station equipment and repair, witchspace misjumps, shootable traders, richer hull meshes). See `TODO.md` and `docs/dev/` for the full picture.
