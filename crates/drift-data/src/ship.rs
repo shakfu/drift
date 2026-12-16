@@ -44,7 +44,7 @@ pub enum HullShape {
 /// as plain dimensions and an RGB tint (not engine types) so a mod can introduce
 /// a new ship's appearance without any client code change. Optional on
 /// [`ShipDef`]; a ship without one falls back to a generic hull.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ShipVisual {
     /// Hull silhouette family.
@@ -57,6 +57,9 @@ pub struct ShipVisual {
     pub height: f32,
     /// Hull tint as linear RGB in `[0, 1]`.
     pub color: [f32; 3],
+    /// Id of a [`crate::HullModel`] to draw in place of the `hull` silhouette.
+    #[serde(default)]
+    pub model: Option<String>,
 }
 
 /// How a hull flies in the 3-D client, in Oolite's terms and units. Optional on
@@ -161,7 +164,7 @@ mod tests {
         let text = r#"(id: "x", name: "X", cargo_capacity: 1, jump_speed: 1.0, hull: 1, max_speed: 1.0,
             visual: Some((hull: dart, length: 4.0, width: 1.8, height: 0.5, color: (0.7, 0.8, 0.9))))"#;
         let s: ShipDef = ron::from_str(text).unwrap();
-        let v = s.visual.expect("visual present");
+        let v = s.visual.clone().expect("visual present");
         assert_eq!(v.hull, HullShape::Dart);
         assert_eq!(v.length, 4.0);
         assert_eq!(v.color, [0.7, 0.8, 0.9]);

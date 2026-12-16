@@ -10,7 +10,7 @@
 use std::collections::HashSet;
 
 use drift_core::{CommodityId, EquipmentId, Interner, Quantity, RecipeId, ShipId, SystemId};
-use drift_data::{AiRoleDef, CommodityDef, EquipmentDef, ShipDef};
+use drift_data::{AiRoleDef, CommodityDef, EquipmentDef, HullModel, ShipDef};
 use tracing::warn;
 
 use crate::error::LoadError;
@@ -64,6 +64,7 @@ pub struct Registry {
     equipment_ids: Interner,
     equipment: Vec<EquipmentDef>,
     ai_roles: Vec<AiRoleDef>,
+    models: Vec<HullModel>,
     scripts: Vec<LoadedScript>,
 }
 
@@ -159,6 +160,11 @@ impl Registry {
     /// The AI role with this id, already validated at link.
     pub fn ai_role(&self, id: &str) -> Option<&AiRoleDef> {
         self.ai_roles.iter().find(|r| r.id == id)
+    }
+
+    /// The hull model with this id, if any mod defines it.
+    pub fn model(&self, id: &str) -> Option<&HullModel> {
+        self.models.iter().find(|m| m.id == id)
     }
 
     // --- scripts ---
@@ -539,6 +545,22 @@ pub fn link(
         r.validate().map_err(|reason| LoadError::InvalidAiRole { id: r.id.clone(), reason })?;
     }
 
+    for m in &merged.models {
+        m.validate().map_err(|reason| LoadError::InvalidModel { id: m.id.clone(), reason })?;
+    }
+    for s in &merged.ships {
+        if let Some(model) = s.visual.as_ref().and_then(|v| v.model.as_ref()) {
+            if !merged.models.iter().any(|m| &m.id == model) {
+                return Err(LoadError::DanglingRef {
+                    kind: "ship",
+                    referrer: s.id.clone(),
+                    target_kind: "hull model",
+                    target: model.clone(),
+                });
+            }
+        }
+    }
+
     // Non-fatal hygiene check: warn on one-way jump connections.
     warn_asymmetric_connections(&systems);
 
@@ -554,6 +576,7 @@ pub fn link(
         equipment_ids,
         equipment: merged.equipment,
         ai_roles: merged.ai_roles,
+        models: merged.models,
         scripts: merged.scripts,
     })
 }
@@ -677,6 +700,34 @@ mod hash_tests {
         let known = known_pricing(&merged);
         let err = link(merged, &known).unwrap_err();
         assert!(matches!(err, LoadError::InvalidAiRole { ref id, .. } if id == "m:empty"), "{err}");
+    }
+
+    #[test]
+    fn every_bundled_ship_has_a_valid_model() {
+        let reg = link_bundled(load(&mods_root()).unwrap());
+        for i in 0..reg.ship_count() {
+            let ship = reg.ship(drift_core::ShipId(i as u32));
+            let model = ship.visual.as_ref().and_then(|v| v.model.as_deref());
+            assert!(model.is_some_and(|m| reg.model(m).is_some()), "{} has no model", ship.id);
+        }
+    }
+
+    #[test]
+    fn malformed_or_missing_model_fails_link() {
+        let mut merged = load(&mods_root()).unwrap();
+        let mut open = merged.models[0].clone();
+        open.id = "m:open".into();
+        open.faces.pop();
+        merged.models.push(open);
+        let known = known_pricing(&merged);
+        let err = link(merged, &known).unwrap_err();
+        assert!(matches!(err, LoadError::InvalidModel { ref id, .. } if id == "m:open"), "{err}");
+
+        let mut merged = load(&mods_root()).unwrap();
+        merged.ships[0].visual.as_mut().unwrap().model = Some("m:nowhere".into());
+        let known = known_pricing(&merged);
+        let err = link(merged, &known).unwrap_err();
+        assert!(matches!(err, LoadError::DanglingRef { ref target, .. } if target == "m:nowhere"), "{err}");
     }
 
     #[test]

@@ -141,7 +141,7 @@ cargo run -p drift-cli -- battle --mods mods/ --ship core:python --vs core:cobra
 
 ## Content and formats
 
-Mods live under `mods/<id>/` with a `manifest.toml` and RON content in `commodities/`, `production/`, `systems/`, `ships/`, `equipment/`, `ai/`. Human-authored content uses RON; machine state dumps use JSON (which supports the RNG's 128-bit counter). Two scenarios ship: `equilibrium` (law-enforced, with navy and escorts) and `frontier` (lawless hard mode: heavy piracy, no navy or escorts).
+Mods live under `mods/<id>/` with a `manifest.toml` and RON content in `commodities/`, `production/`, `systems/`, `ships/`, `equipment/`, `ai/`, `models/`. Human-authored content uses RON; machine state dumps use JSON (which supports the RNG's 128-bit counter). Two scenarios ship: `equilibrium` (law-enforced, with navy and escorts) and `frontier` (lawless hard mode: heavy piracy, no navy or escorts).
 
 ## Roadmap (not yet built)
 

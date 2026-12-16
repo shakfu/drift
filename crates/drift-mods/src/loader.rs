@@ -8,7 +8,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
-use drift_data::{AiRoleDef, CommodityDef, EquipmentDef, ProductionRecipe, ShipDef, SystemDef};
+use drift_data::{AiRoleDef, CommodityDef, EquipmentDef, HullModel, ProductionRecipe, ShipDef, SystemDef};
 use serde::de::DeserializeOwned;
 use tracing::debug;
 
@@ -41,6 +41,8 @@ pub struct MergedContent {
     pub equipment: Vec<EquipmentDef>,
     /// NPC AI priority trees, by role id.
     pub ai_roles: Vec<AiRoleDef>,
+    /// Hull geometry, by model id.
+    pub models: Vec<HullModel>,
     pub scripts: Vec<LoadedScript>,
 }
 
@@ -240,6 +242,7 @@ pub fn load(root: &Path) -> Result<MergedContent, LoadError> {
     let mut ships_per_mod = Vec::new();
     let mut equipment_per_mod = Vec::new();
     let mut ai_per_mod = Vec::new();
+    let mut models_per_mod = Vec::new();
 
     // Scripts declared in manifests, read from disk. Names must be unique across
     // all mods (a collision is as fatal as a duplicate content id). Scripts do not
@@ -278,6 +281,11 @@ pub fn load(root: &Path) -> Result<MergedContent, LoadError> {
             &m.manifest,
             load_dir::<AiRoleDef>(&m.dir, "ai")?,
         ));
+        models_per_mod.push((
+            m.manifest.id.clone(),
+            &m.manifest,
+            load_dir::<HullModel>(&m.dir, "models")?,
+        ));
 
         for entry in &m.manifest.scripts {
             if let Some(first) = script_owner.get(&entry.name) {
@@ -310,6 +318,7 @@ pub fn load(root: &Path) -> Result<MergedContent, LoadError> {
         ships: merge("ship", ships_per_mod, |s| s.id.as_str())?,
         equipment: merge("equipment", equipment_per_mod, |e| e.id.as_str())?,
         ai_roles: merge("ai role", ai_per_mod, |r| r.id.as_str())?,
+        models: merge("hull model", models_per_mod, |m| m.id.as_str())?,
         scripts,
     })
 }

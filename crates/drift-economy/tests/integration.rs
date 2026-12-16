@@ -61,6 +61,7 @@ fn two_system_registry() -> Arc<Registry> {
     let merged = MergedContent {
         equipment: Vec::new(),
         ai_roles: Vec::new(),
+        models: Vec::new(),
         scripts: vec![],
         commodities: vec![CommodityDef {
             illegal: false,
@@ -215,6 +216,7 @@ fn single_system_registry(consumer_elasticity: f64) -> Arc<Registry> {
     let merged = MergedContent {
         equipment: Vec::new(),
         ai_roles: Vec::new(),
+        models: Vec::new(),
         scripts: vec![],
         commodities: vec![CommodityDef {
             illegal: false,
@@ -1535,6 +1537,7 @@ fn dangerous_reg() -> Arc<Registry> {
     let merged = MergedContent {
         equipment: Vec::new(),
         ai_roles: Vec::new(),
+        models: Vec::new(),
         scripts: vec![],
         commodities: vec![CommodityDef {
             illegal: false,
@@ -1944,6 +1947,7 @@ fn deadly_reg() -> Arc<Registry> {
     let merged = MergedContent {
         equipment: Vec::new(),
         ai_roles: Vec::new(),
+        models: Vec::new(),
         scripts: vec![],
         commodities: vec![CommodityDef {
             illegal: false,
@@ -2133,6 +2137,7 @@ fn static_reg() -> Arc<Registry> {
     let merged = MergedContent {
         equipment: Vec::new(),
         ai_roles: Vec::new(),
+        models: Vec::new(),
         scripts: vec![],
         commodities: vec![CommodityDef {
             illegal: false,
@@ -2329,6 +2334,7 @@ fn grind_reg() -> Arc<Registry> {
     let merged = MergedContent {
         equipment: Vec::new(),
         ai_roles: Vec::new(),
+        models: Vec::new(),
         scripts: vec![],
         commodities: vec![CommodityDef {
             illegal: false,
@@ -2566,6 +2572,7 @@ fn a_scripted_pricing_strategy_drives_the_market() {
     let merged = MergedContent {
         equipment: Vec::new(),
         ai_roles: Vec::new(),
+        models: Vec::new(),
         scripts: vec![],
         commodities: vec![CommodityDef {
             illegal: false,

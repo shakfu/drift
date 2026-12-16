@@ -12,6 +12,7 @@
 pub mod ai;
 pub mod commodity;
 pub mod equipment;
+pub mod model;
 pub mod production;
 pub mod scenario;
 pub mod ship;
@@ -20,6 +21,7 @@ pub mod system;
 pub use ai::{AiRoleDef, Behaviour, Condition, Configuration, Priority};
 pub use commodity::{CommodityAmount, CommodityDef};
 pub use equipment::{EquipmentDef, EquipmentKind};
+pub use model::{HullModel, Nozzle};
 pub use production::ProductionRecipe;
 pub use scenario::{
     ContractConfig, EscortConfig, FutureConfig, InsuranceConfig, LoanConfig, NavyConfig,

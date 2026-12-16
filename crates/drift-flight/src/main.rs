@@ -60,7 +60,7 @@ use bevy::render::render_asset::RenderAssetUsages;
 use std::collections::HashMap;
 
 use drift_core::{CommodityId, EquipmentId, ShipId, SystemId};
-use drift_data::{Behaviour, EquipmentKind, HullShape, Priority, ShipVisual};
+use drift_data::{Behaviour, EquipmentKind, HullModel, HullShape, Priority, ShipVisual};
 use drift_economy::{Command, PatrolId, PlayerId, TraderLocation};
 use drift_flight::combat::{Faction, Health};
 use drift_flight::flight::{Controls, Handling, Ship, Throttle as FlightThrottle};
@@ -1000,15 +1000,17 @@ fn setup(
         })
     };
     let mut by_ship: HashMap<ShipId, (Handle<Mesh>, Handle<StandardMaterial>)> = HashMap::new();
-    let mut glows: HashMap<ShipId, Transform> = HashMap::new();
+    let mut glows: HashMap<ShipId, Vec<Transform>> = HashMap::new();
     let player_ship = {
         let reg = sim.0.world().registry();
         for i in 0..reg.ship_count() {
             let id = ShipId(i as u32);
             if let Some(v) = &reg.ship(id).visual {
-                let handle = (meshes.add(build_hull(v)), ship_mat(v.color));
-                by_ship.insert(id, handle);
-                glows.insert(id, engine_glow(Some(v)));
+                // Linking guarantees a named model exists.
+                let model = v.model.as_deref().and_then(|m| reg.model(m));
+                let mesh = model.map_or_else(|| build_hull(v), model_mesh);
+                by_ship.insert(id, (meshes.add(mesh), ship_mat(v.color)));
+                glows.insert(id, model.map_or_else(|| vec![engine_glow(Some(v))], nozzle_glows));
             }
         }
         sim.0
@@ -1045,7 +1047,7 @@ fn setup(
         unlit: true,
         ..default()
     });
-    let player_glow = player_ship.map_or_else(|| engine_glow(None), |s| ship_visuals.glow(s));
+    let player_glows = player_ship.map_or_else(|| vec![engine_glow(None)], |s| ship_visuals.glow(s));
     // The player flies a real hull too: its health and handling come from the same
     // `ShipDef` as everyone else's, so trading up to a Python is felt in the
     // cockpit and not only in the cargo manifest.
@@ -1078,13 +1080,15 @@ fn setup(
                 MeshMaterial3d(player_mat),
                 Transform::default(),
             ));
-            // Engine glow at the tail (+Z is aft), scaled by `engine_throttle`.
-            ship.spawn((
-                Mesh3d(ship_visuals.engine_mesh.clone()),
-                MeshMaterial3d(engine),
-                player_glow,
-                EngineGlow(player_glow.scale),
-            ));
+            // Engine glows at the tail (+Z is aft), scaled by `engine_throttle`.
+            for glow in player_glows {
+                ship.spawn((
+                    Mesh3d(ship_visuals.engine_mesh.clone()),
+                    MeshMaterial3d(engine.clone()),
+                    glow,
+                    EngineGlow(glow.scale),
+                ));
+            }
         });
 
     // HDR camera with bloom, so emissive things (star, engines, beacons) glow.
@@ -4009,6 +4013,36 @@ fn engine_glow(v: Option<&ShipVisual>) -> Transform {
     Transform::from_xyz(0.0, 0.0, tail).with_scale(Vec3::new(0.4 * half_w, 0.5 * h, ENGINE_GLOW_DEPTH))
 }
 
+/// One glow per nozzle of a hull model.
+fn nozzle_glows(m: &HullModel) -> Vec<Transform> {
+    m.engines
+        .iter()
+        .map(|e| {
+            Transform::from_translation(Vec3::from_array(e.at))
+                .with_scale(Vec3::new(e.size[0], e.size[1], ENGINE_GLOW_DEPTH))
+        })
+        .collect()
+}
+
+/// Build a flat-shaded mesh from a hull model: every triangle is lit by its own
+/// normal, so facets read crisply. Faces are wound outward (checked at link).
+fn model_mesh(m: &HullModel) -> Mesh {
+    let mut positions: Vec<[f32; 3]> = Vec::new();
+    let mut normals: Vec<[f32; 3]> = Vec::new();
+    for face in &m.faces {
+        let p = |k: usize| Vec3::from_array(m.vertices[face[k] as usize]);
+        for k in 1..face.len() - 1 {
+            let (a, b, c) = (p(0), p(k), p(k + 1));
+            let n = (b - a).cross(c - a).normalize_or_zero().to_array();
+            positions.extend([a.to_array(), b.to_array(), c.to_array()]);
+            normals.extend([n, n, n]);
+        }
+    }
+    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
+}
+
 /// The player's engine glow; holds the scale it has at full speed.
 #[derive(Component)]
 struct EngineGlow(Vec3);
@@ -4048,8 +4082,8 @@ fn engine_throttle(
 struct ShipVisuals {
     by_ship: HashMap<ShipId, (Handle<Mesh>, Handle<StandardMaterial>)>,
     fallback: (Handle<Mesh>, Handle<StandardMaterial>),
-    /// Engine-glow placement per ship type; see [`engine_glow`].
-    glows: HashMap<ShipId, Transform>,
+    /// Engine-glow placements per ship type, one per nozzle.
+    glows: HashMap<ShipId, Vec<Transform>>,
     /// Shared engine-glow mesh (a unit sphere) + material.
     engine_mesh: Handle<Mesh>,
     engine_mat: Handle<StandardMaterial>,
@@ -4060,8 +4094,8 @@ impl ShipVisuals {
         self.by_ship.get(&ship).cloned().unwrap_or_else(|| self.fallback.clone())
     }
 
-    fn glow(&self, ship: ShipId) -> Transform {
-        self.glows.get(&ship).copied().unwrap_or_else(|| engine_glow(None))
+    fn glow(&self, ship: ShipId) -> Vec<Transform> {
+        self.glows.get(&ship).cloned().unwrap_or_else(|| vec![engine_glow(None)])
     }
 
     /// Attach a ship's hull mesh and a tail engine-glow as children of `parent`
@@ -4069,12 +4103,14 @@ impl ShipVisuals {
     fn attach(&self, commands: &mut Commands, parent: Entity, ship: ShipId) {
         let (mesh, material) = self.get(ship);
         commands.spawn((Mesh3d(mesh), MeshMaterial3d(material), Transform::default(), ChildOf(parent)));
-        commands.spawn((
-            Mesh3d(self.engine_mesh.clone()),
-            MeshMaterial3d(self.engine_mat.clone()),
-            self.glow(ship),
-            ChildOf(parent),
-        ));
+        for glow in self.glow(ship) {
+            commands.spawn((
+                Mesh3d(self.engine_mesh.clone()),
+                MeshMaterial3d(self.engine_mat.clone()),
+                glow,
+                ChildOf(parent),
+            ));
+        }
     }
 }
 

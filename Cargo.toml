@@ -20,7 +20,7 @@ version = "0.1.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
 authors = ["Shakeeb Alireza"]
-repository = "https://github.com/OoliteProject/oolite"
+repository = "https://github.com/shakfu/drift"
 
 [workspace.dependencies]
 # Internal crates

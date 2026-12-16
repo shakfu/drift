@@ -71,4 +71,7 @@ pub enum LoadError {
 
     #[error("ai role '{id}' is malformed: {reason}")]
     InvalidAiRole { id: String, reason: String },
+
+    #[error("hull model '{id}' is malformed: {reason}")]
+    InvalidModel { id: String, reason: String },
 }

@@ -786,6 +786,7 @@ mod tests {
         let merged = MergedContent {
             equipment: Vec::new(),
             ai_roles: Vec::new(),
+            models: Vec::new(),
             scripts: vec![],
             commodities: vec![CommodityDef {
                 illegal: false,
