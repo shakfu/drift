@@ -59,6 +59,37 @@ pub struct ShipVisual {
     pub color: [f32; 3],
 }
 
+/// How a hull flies in the 3-D client, in Oolite's terms and units. Optional on
+/// [`ShipDef`]; absent takes Oolite's defaults ([`FlightStats::default`]).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FlightStats {
+    /// Maximum roll rate, rad/s (Oolite `max_flight_roll`).
+    pub max_roll: f32,
+    /// Maximum pitch rate, rad/s (Oolite `max_flight_pitch`).
+    pub max_pitch: f32,
+    /// Maximum yaw rate, rad/s (Oolite `max_flight_yaw`). Absent means equal to
+    /// `max_pitch`, as in Oolite.
+    #[serde(default)]
+    pub max_yaw: Option<f32>,
+    /// Oolite `thrust`: speed changes at 5 x this, in m/s^2.
+    pub thrust: f32,
+}
+
+impl Default for FlightStats {
+    /// Oolite's `ShipEntity` defaults.
+    fn default() -> Self {
+        Self { max_roll: 2.0, max_pitch: 1.0, max_yaw: None, thrust: 15.0 }
+    }
+}
+
+impl FlightStats {
+    /// The yaw rate, defaulting to the pitch rate.
+    pub fn yaw(&self) -> f32 {
+        self.max_yaw.unwrap_or(self.max_pitch)
+    }
+}
+
 /// A ship variant. NPC traders and (later) the player fly these.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -82,6 +113,9 @@ pub struct ShipDef {
     /// How the ship looks to a 3-D client. `None` = fall back to a generic hull.
     #[serde(default)]
     pub visual: Option<ShipVisual>,
+    /// How the ship flies in the 3-D client. `None` = Oolite's defaults.
+    #[serde(default)]
+    pub flight: Option<FlightStats>,
 }
 
 #[cfg(test)]
@@ -107,6 +141,7 @@ mod tests {
                 acceleration: 30.0,
             }),
             visual: None,
+            flight: None,
         };
         let text = ron::to_string(&def).unwrap();
         let back: ShipDef = ron::from_str(&text).unwrap();

@@ -30,7 +30,8 @@ pub fn can_jump(fuel: f32, distance: f32) -> bool {
 
 /// The player's legal standing, derived from their bounty. The police (navy) leave
 /// a clean pilot alone, and hunt an offender or fugitive.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Ordered by severity.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum LegalStatus {
     Clean,
     Offender,

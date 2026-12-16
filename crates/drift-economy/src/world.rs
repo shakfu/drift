@@ -1362,6 +1362,24 @@ impl World {
                 Ok(())
             }
 
+            Command::Jettison { player, trader, commodity, qty } => {
+                if qty == 0 {
+                    return Err(CommandError::ZeroQuantity);
+                }
+                let idx = self.owned_trader_index(trader, player)?;
+                let cargo = &mut self.traders[idx].cargo;
+                let held = cargo.get(&commodity).copied().unwrap_or(0);
+                if held < qty {
+                    return Err(CommandError::InsufficientCargo);
+                }
+                if held == qty {
+                    cargo.remove(&commodity);
+                } else {
+                    cargo.insert(commodity, held - qty);
+                }
+                Ok(())
+            }
+
             Command::BuyEquipment { player, trader, equipment } => {
                 let idx = self.owned_trader_index(trader, player)?;
                 let sys = self.docked_system(idx)?;

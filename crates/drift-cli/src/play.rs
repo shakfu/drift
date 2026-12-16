@@ -785,6 +785,7 @@ mod tests {
         let pricing: HashSet<String> = builtin_pricing().names().map(String::from).collect();
         let merged = MergedContent {
             equipment: Vec::new(),
+            ai_roles: Vec::new(),
             scripts: vec![],
             commodities: vec![CommodityDef {
                 illegal: false,
@@ -848,6 +849,7 @@ mod tests {
                 max_speed: 100.0,
                 combat: None,
                 visual: None,
+                flight: None,
             }],
         };
         Arc::new(link(merged, &pricing).unwrap())

@@ -131,6 +131,16 @@ pub enum Command {
         commodity: CommodityId,
         qty: Quantity,
     },
+    /// Dump `qty` units of a commodity out of the hold into space, as tribute to
+    /// pirates or to make room. All of it or nothing: a hold holding less is
+    /// rejected, so a client cannot spawn a canister the hold never had.
+    /// Reported by the flight layer, which spawns the canister.
+    Jettison {
+        player: PlayerId,
+        trader: TraderId,
+        commodity: CommodityId,
+        qty: Quantity,
+    },
     /// Fit a piece of equipment at the station the trader is docked at.
     ///
     /// The sim owns this rather than the cockpit because it is a money
@@ -200,6 +210,7 @@ impl Command {
             | Command::DestroyedPirate { player, .. }
             | Command::TraderDestroyed { player, .. }
             | Command::ScoopCargo { player, .. }
+            | Command::Jettison { player, .. }
             | Command::BuyEquipment { player, .. }
             | Command::SellEquipment { player, .. }
             | Command::BuyFuel { player, .. }

@@ -10,7 +10,7 @@
 use std::collections::HashSet;
 
 use drift_core::{CommodityId, EquipmentId, Interner, Quantity, RecipeId, ShipId, SystemId};
-use drift_data::{CommodityDef, EquipmentDef, ShipDef};
+use drift_data::{AiRoleDef, CommodityDef, EquipmentDef, ShipDef};
 use tracing::warn;
 
 use crate::error::LoadError;
@@ -63,6 +63,7 @@ pub struct Registry {
     ships: Vec<ShipDef>,
     equipment_ids: Interner,
     equipment: Vec<EquipmentDef>,
+    ai_roles: Vec<AiRoleDef>,
     scripts: Vec<LoadedScript>,
 }
 
@@ -152,6 +153,12 @@ impl Registry {
     /// the content defines at or below it, in interned order.
     pub fn equipment_for_tech(&self, tech_level: u8) -> impl Iterator<Item = (EquipmentId, &EquipmentDef)> {
         self.equipment_items().filter(move |(_, e)| e.tech_level <= tech_level)
+    }
+
+    // --- ai ---
+    /// The AI role with this id, already validated at link.
+    pub fn ai_role(&self, id: &str) -> Option<&AiRoleDef> {
+        self.ai_roles.iter().find(|r| r.id == id)
     }
 
     // --- scripts ---
@@ -280,6 +287,10 @@ impl Registry {
             h.str(&format!("{:?}", e.kind));
             h.str(&e.description);
         }
+
+        // AI roles are not hashed: they run only in the flight client and never
+        // touch sim state, so a tree change should not refuse a save. Revisit
+        // when the server runs NPC AI (M4).
 
         // Scripts, in load order: a different script name, kind, or body is a
         // behavioural difference clients and servers must agree on.
@@ -524,6 +535,10 @@ pub fn link(
         }
     }
 
+    for r in &merged.ai_roles {
+        r.validate().map_err(|reason| LoadError::InvalidAiRole { id: r.id.clone(), reason })?;
+    }
+
     // Non-fatal hygiene check: warn on one-way jump connections.
     warn_asymmetric_connections(&systems);
 
@@ -538,6 +553,7 @@ pub fn link(
         ships: merged.ships,
         equipment_ids,
         equipment: merged.equipment,
+        ai_roles: merged.ai_roles,
         scripts: merged.scripts,
     })
 }
@@ -644,6 +660,23 @@ mod hash_tests {
         let with_b = link(merged, &known).unwrap().content_hash();
 
         assert_ne!(with_a, with_b, "a different script body must change the fingerprint");
+    }
+
+    #[test]
+    fn bundled_ai_roles_link() {
+        let reg = link_bundled(load(&mods_root()).unwrap());
+        for id in ["core:pirate", "core:navy", "core:trader"] {
+            assert!(reg.ai_role(id).is_some(), "{id} missing");
+        }
+    }
+
+    #[test]
+    fn malformed_ai_role_fails_link() {
+        let mut merged = load(&mods_root()).unwrap();
+        merged.ai_roles.push(drift_data::AiRoleDef { id: "m:empty".into(), priorities: vec![] });
+        let known = known_pricing(&merged);
+        let err = link(merged, &known).unwrap_err();
+        assert!(matches!(err, LoadError::InvalidAiRole { ref id, .. } if id == "m:empty"), "{err}");
     }
 
     #[test]

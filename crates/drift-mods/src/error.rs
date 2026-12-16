@@ -68,4 +68,7 @@ pub enum LoadError {
 
     #[error("equipment '{id}' is not fittable: {reason}")]
     InvalidEquipment { id: String, reason: String },
+
+    #[error("ai role '{id}' is malformed: {reason}")]
+    InvalidAiRole { id: String, reason: String },
 }

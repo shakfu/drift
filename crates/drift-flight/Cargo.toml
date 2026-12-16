@@ -19,13 +19,14 @@ drift-sim = { workspace = true, optional = true }
 glam = "0.29"
 serde = { workspace = true }
 serde_json = { workspace = true }
-bevy = { version = "0.16", optional = true }
+bevy = { version = "0.16", optional = true, features = ["wav"] }
 
 # `drift-sim` is optional for the *library* (the engine-agnostic cores must build
 # without it), but the save format's end-to-end test needs a real world to save.
 [dev-dependencies]
 drift-sim = { workspace = true }
 tempfile = "3"
+ron = { workspace = true }
 
 [features]
 gui = ["dep:bevy", "dep:drift-sim"]

@@ -27,21 +27,22 @@
 
 use glam::Vec3;
 
-/// How close to the slot's centre the ship must be, in world units.
-pub const SLOT_RADIUS: f32 = 22.0;
+/// How close to the slot's centre the ship must be, m.
+pub const SLOT_RADIUS: f32 = 680.0;
 /// Cosine of the maximum angle between the ship's nose and the docking axis
 /// (~20°). Fly in facing the slot, not sideways past it.
 pub const APPROACH_COS: f32 = 0.94;
 /// Cosine of the maximum roll error against the aperture (~30°). The aperture is
 /// a letterbox with two-fold symmetry, so either way up counts.
 pub const ROLL_COS: f32 = 0.86;
-/// Fastest you may be moving when you cross the threshold (world units / s).
-pub const SPEED_LIMIT: f32 = 45.0;
+/// Fastest you may be moving when you cross the threshold, m/s (about a third
+/// of a Cobra's top speed).
+pub const SPEED_LIMIT: f32 = 110.0;
 /// The radius of the station's structure. Inside this and not cleared to dock is
 /// a collision.
-pub const HULL_RADIUS: f32 = 30.0;
-/// Damage a collision does, scaled by the speed you hit at.
-pub const COLLISION_DAMAGE_PER_SPEED: f32 = 0.9;
+pub const HULL_RADIUS: f32 = 930.0;
+/// Damage a collision does per m/s of impact speed.
+pub const COLLISION_DAMAGE_PER_SPEED: f32 = 0.36;
 
 /// The station's docking slot, in world space, as it is *right now* — it moves,
 /// because the station rotates.
@@ -97,7 +98,7 @@ pub enum Verdict {
 /// Judge an approach.
 ///
 /// `nose` and `up` are the ship's unit forward and up vectors; `speed` is its
-/// speed in world units per second.
+/// speed in m/s.
 pub fn evaluate(position: Vec3, nose: Vec3, up: Vec3, speed: f32, slot: &Slot) -> Verdict {
     let to_slot = slot.position - position;
     let distance = to_slot.length();
@@ -155,7 +156,7 @@ mod tests {
 
     /// A textbook approach: on the axis, nose in, wings matched, slow.
     fn good() -> (Vec3, Vec3, Vec3, f32) {
-        (Vec3::new(0.0, 0.0, 10.0), Vec3::NEG_Z, Vec3::Y, 20.0)
+        (Vec3::new(0.0, 0.0, 310.0), Vec3::NEG_Z, Vec3::Y, 20.0)
     }
 
     #[test]
@@ -166,17 +167,17 @@ mod tests {
 
     #[test]
     fn being_near_the_station_is_not_being_at_the_slot() {
-        // The old rule was "within 20 units of the station centre". Sitting off to
+        // The old rule was "within 20 m of the station centre". Sitting off to
         // the side of the aperture must no longer count as a dock.
         let (_, n, u, s) = good();
-        let beside = Vec3::new(0.0, 40.0, 10.0);
+        let beside = Vec3::new(0.0, 1_240.0, 310.0);
         assert_eq!(evaluate(beside, n, u, s, &slot()), Verdict::Refused(Fault::OffCentre));
     }
 
     #[test]
     fn far_away_is_silent_rather_than_refused() {
         let (_, n, u, s) = good();
-        let far = Vec3::new(0.0, 0.0, 500.0);
+        let far = Vec3::new(0.0, 0.0, 15_500.0);
         assert_eq!(evaluate(far, n, u, s, &slot()), Verdict::Away, "no nagging from range");
     }
 
@@ -227,8 +228,8 @@ mod tests {
     #[test]
     fn faults_are_reported_in_the_order_a_pilot_would_fix_them() {
         // Everything wrong at once: the pilot should be told to get to the slot
-        // first, not to slow down while still a hundred units off to one side.
-        let wrong = Vec3::new(0.0, 40.0, 10.0);
+        // first, not to slow down while still a kilometre off to one side.
+        let wrong = Vec3::new(0.0, 1_240.0, 310.0);
         assert_eq!(
             evaluate(wrong, Vec3::X, Vec3::X, 900.0, &slot()),
             Verdict::Refused(Fault::OffCentre)
@@ -237,8 +238,8 @@ mod tests {
 
     #[test]
     fn flying_into_the_structure_hurts_and_docking_does_not() {
-        let inside = Vec3::new(0.0, 0.0, 5.0);
-        let hit = collision(inside, 100.0, Vec3::ZERO, Verdict::Refused(Fault::OffAxis));
+        let inside = Vec3::new(0.0, 0.0, 155.0);
+        let hit = collision(inside, 250.0, Vec3::ZERO, Verdict::Refused(Fault::OffAxis));
         assert!(hit.is_some_and(|d| d > 50.0), "hitting it at speed is a disaster");
 
         let brush = collision(inside, 2.0, Vec3::ZERO, Verdict::Refused(Fault::OffAxis));
@@ -250,7 +251,7 @@ mod tests {
             "a cleared ship is docking, not crashing"
         );
         assert_eq!(
-            collision(Vec3::new(0.0, 0.0, 200.0), 500.0, Vec3::ZERO, Verdict::Away),
+            collision(Vec3::new(0.0, 0.0, 6_200.0), 500.0, Vec3::ZERO, Verdict::Away),
             None,
             "nothing to hit out here"
         );

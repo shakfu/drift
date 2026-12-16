@@ -1,0 +1,94 @@
+#![enable(implicit_some)]
+// NPC priority trees, in the shape of Oolite's priority-AI roles
+// (Resources/AIs/oolite-pirateAI.js and siblings, GPLv2-or-later).
+// Entries are tried top to bottom; the first that yields a behaviour wins.
+[
+    (
+        id: "core:pirate",
+        priorities: [
+            (
+                label: "Nerve broken",
+                condition: losing_combat,
+                configuration: acquire_nearest_enemy,
+                behaviour: flee_combat,
+                reconsider: 5.0,
+            ),
+            (
+                // Oolite's pirate bargain: once the victim has jettisoned what
+                // the pack demanded, let it go, take the loot, and only fight
+                // whoever shoots first.
+                label: "Cargo demands met?",
+                condition: cargo_demands_met,
+                truebranch: [
+                    (
+                        condition: under_attack,
+                        configuration: acquire_attacker,
+                        behaviour: destroy_current_target,
+                        reconsider: 5.0,
+                    ),
+                    (
+                        condition: scanner_contains_salvage,
+                        configuration: acquire_salvage,
+                        behaviour: collect_salvage,
+                        reconsider: 5.0,
+                    ),
+                    (behaviour: idle, reconsider: 5.0),
+                ],
+            ),
+            (
+                condition: in_combat,
+                configuration: acquire_nearest_enemy,
+                behaviour: destroy_current_target,
+                reconsider: 5.0,
+            ),
+            (behaviour: idle, reconsider: 2.0),
+        ],
+    ),
+    (
+        id: "core:navy",
+        // Police. The player is a suspect, not an enemy: fought only when
+        // wanted (nav::legal_status), fugitives before pirates, offenders after.
+        priorities: [
+            (
+                label: "Nerve broken",
+                condition: losing_combat,
+                configuration: acquire_nearest_enemy,
+                behaviour: flee_combat,
+                reconsider: 5.0,
+            ),
+            (
+                condition: scanner_contains_fugitive,
+                configuration: acquire_fugitive,
+                behaviour: destroy_current_target,
+                reconsider: 5.0,
+            ),
+            (
+                condition: in_combat,
+                configuration: acquire_nearest_enemy,
+                behaviour: destroy_current_target,
+                reconsider: 5.0,
+            ),
+            (
+                condition: scanner_contains_offender,
+                configuration: acquire_offender,
+                behaviour: destroy_current_target,
+                reconsider: 5.0,
+            ),
+            (behaviour: idle, reconsider: 2.0),
+        ],
+    ),
+    (
+        id: "core:trader",
+        // Unarmed traffic: head for the station, and run from anyone who
+        // shoots.
+        priorities: [
+            (
+                condition: under_attack,
+                configuration: acquire_attacker,
+                behaviour: flee_combat,
+                reconsider: 10.0,
+            ),
+            (behaviour: dock_at_station, reconsider: 10.0),
+        ],
+    ),
+]

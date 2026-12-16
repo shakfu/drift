@@ -21,6 +21,7 @@ pub mod docking;
 pub mod energy;
 pub mod flight;
 pub mod nav;
+pub mod priority;
 pub mod rating;
 pub mod save;
 pub mod scene;

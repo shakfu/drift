@@ -4,11 +4,10 @@
 //! This is where the *defining* combat mechanics live, kept free of any graphics
 //! engine so they are unit-tested here and merely *driven* by the Bevy app:
 //!
-//! - [`firing_solution`] — the **lead / intercept** calculation. Fixed weapons
-//!   fire straight ahead, so hitting a moving target means aiming at where it
-//!   *will be*. This is the skill mechanic of Elite combat (the gunnery "pip"),
-//!   and it powers both the player's lead indicator and enemies that lead their
-//!   shots instead of firing at where you already were.
+//! - [`ray_hit`] — whether an instant-hit laser shot strikes a ship, as in
+//!   Oolite, where lasers have no travel time and so need no lead.
+//! - [`firing_solution`] — the **lead / intercept** calculation, used by homing
+//!   missiles to cut the corner on a crossing target.
 //! - [`radar_contact`] — projects a world contact into the ship's local frame as
 //!   a bearing / range / elevation, the classic Elite radar disc (a contact's
 //!   position *relative to your facing*, with a stalk for above/below plane).
@@ -105,6 +104,24 @@ pub fn firing_solution(
         return None;
     }
     Some(FiringSolution { aim, point, time: t })
+}
+
+/// Distance along a laser ray to where it first enters a sphere, or `None` if
+/// it misses or the sphere lies beyond `range`.
+///
+/// `dir` must be unit length. A shooter inside the sphere hits it at distance 0.
+pub fn ray_hit(origin: Vec3, dir: Vec3, range: f32, centre: Vec3, radius: f32) -> Option<f32> {
+    let to = centre - origin;
+    let along = to.dot(dir);
+    let miss_sq = to.length_squared() - along * along;
+    if miss_sq > radius * radius {
+        return None;
+    }
+    let entry = along - (radius * radius - miss_sq).sqrt();
+    if along + radius < 0.0 || entry > range {
+        return None;
+    }
+    Some(entry.max(0.0))
 }
 
 /// Resolve a **gimballed** weapon's aim: a gimbal mount tracks a locked target
@@ -394,6 +411,25 @@ mod tests {
             1.0 / 30.0,
         );
         assert!((v.length() - 75.0).abs() < 1e-3, "speed held at 75, got {}", v.length());
+    }
+
+    #[test]
+    fn a_laser_hits_what_it_points_at_within_range() {
+        let d = ray_hit(Vec3::ZERO, Vec3::NEG_Z, 1000.0, Vec3::new(0.0, 0.0, -500.0), 50.0);
+        assert!(d.is_some_and(|d| approx(d, 450.0, 1e-3)), "{d:?}");
+        // Grazing passes inside the radius count; wider ones do not.
+        assert!(ray_hit(Vec3::ZERO, Vec3::NEG_Z, 1000.0, Vec3::new(49.0, 0.0, -500.0), 50.0).is_some());
+        assert!(ray_hit(Vec3::ZERO, Vec3::NEG_Z, 1000.0, Vec3::new(51.0, 0.0, -500.0), 50.0).is_none());
+    }
+
+    #[test]
+    fn a_laser_misses_behind_and_beyond_range() {
+        let behind = ray_hit(Vec3::ZERO, Vec3::NEG_Z, 1000.0, Vec3::new(0.0, 0.0, 500.0), 50.0);
+        assert_eq!(behind, None);
+        let far = ray_hit(Vec3::ZERO, Vec3::NEG_Z, 1000.0, Vec3::new(0.0, 0.0, -1100.0), 50.0);
+        assert_eq!(far, None);
+        // Point blank: the shooter is inside the target's sphere.
+        assert_eq!(ray_hit(Vec3::ZERO, Vec3::NEG_Z, 1000.0, Vec3::new(0.0, 0.0, 10.0), 50.0), Some(0.0));
     }
 
     #[test]

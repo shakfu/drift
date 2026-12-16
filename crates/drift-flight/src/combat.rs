@@ -93,9 +93,62 @@ impl Health {
     }
 }
 
+/// Who fired a bolt, and who a ship fights for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Faction {
+    Player,
+    Hostile,
+    Navy,
+    /// Unarmed traffic. Fires nothing; shooting one is a crime.
+    Civilian,
+}
+
+impl Faction {
+    /// Whether a bolt this faction fired strikes a `target` ship. Navy bolts
+    /// strike the player only when `player_wanted`; a player bolt that strikes
+    /// the navy or a civilian is a crime ([`Faction::is_crime`]).
+    pub fn hits(self, target: Faction, player_wanted: bool) -> bool {
+        use Faction::*;
+        match (self, target) {
+            (Player, Hostile | Navy | Civilian) | (Hostile, Player | Navy | Civilian) | (Navy, Hostile) => true,
+            (Navy, Player) => player_wanted,
+            _ => false,
+        }
+    }
+
+    /// Whether a hit by this faction on `target` adds to the player's bounty.
+    pub fn is_crime(self, target: Faction) -> bool {
+        self == Faction::Player && matches!(target, Faction::Navy | Faction::Civilian)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bolts_spare_their_own_side_and_the_police_spare_the_clean() {
+        use Faction::*;
+        for f in [Player, Hostile, Navy] {
+            assert!(!f.hits(f, true), "{f:?} friendly fire");
+        }
+        assert!(Player.hits(Navy, false), "shooting the police lands (and is a crime)");
+        assert!(Hostile.hits(Player, false) && Hostile.hits(Navy, false));
+        assert!(Navy.hits(Hostile, false));
+        assert!(!Navy.hits(Player, false), "a clean pilot in the crossfire is unharmed");
+        assert!(Navy.hits(Player, true), "a wanted one is not");
+        assert!(Player.hits(Civilian, false) && Hostile.hits(Civilian, false));
+        assert!(!Navy.hits(Civilian, true), "the police do not shoot traffic");
+        assert!(!Civilian.hits(Player, true), "civilians are unarmed");
+    }
+
+    #[test]
+    fn only_the_player_shooting_the_innocent_is_a_crime() {
+        use Faction::*;
+        assert!(Player.is_crime(Navy) && Player.is_crime(Civilian));
+        assert!(!Player.is_crime(Hostile));
+        assert!(!Hostile.is_crime(Civilian) && !Navy.is_crime(Hostile));
+    }
 
     #[test]
     fn shield_absorbs_before_hull() {

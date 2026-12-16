@@ -60,6 +60,7 @@ fn l1(a: &[f64], b: &[f64]) -> f64 {
 fn two_system_registry() -> Arc<Registry> {
     let merged = MergedContent {
         equipment: Vec::new(),
+        ai_roles: Vec::new(),
         scripts: vec![],
         commodities: vec![CommodityDef {
             illegal: false,
@@ -135,6 +136,7 @@ fn two_system_registry() -> Arc<Registry> {
             max_speed: 100.0,
             combat: None,
             visual: None,
+            flight: None,
         }],
     };
     Arc::new(link(merged, &pricing_names()).expect("inline registry links"))
@@ -212,6 +214,7 @@ fn price_at(world: &World, system: &str, commodity: &str) -> f64 {
 fn single_system_registry(consumer_elasticity: f64) -> Arc<Registry> {
     let merged = MergedContent {
         equipment: Vec::new(),
+        ai_roles: Vec::new(),
         scripts: vec![],
         commodities: vec![CommodityDef {
             illegal: false,
@@ -263,6 +266,7 @@ fn single_system_registry(consumer_elasticity: f64) -> Arc<Registry> {
             max_speed: 1.0,
             combat: None,
             visual: None,
+            flight: None,
         }],
     };
     Arc::new(link(merged, &pricing_names()).expect("single-system registry links"))
@@ -949,6 +953,42 @@ fn scooped_cargo_is_added_free_and_capped_by_the_hold() {
 }
 
 #[test]
+fn jettison_removes_cargo_all_or_nothing() {
+    let reg = Arc::new(load_and_link(&core_mods_path(), &pricing_names()).expect("core mod links"));
+    let pricing = builtin_pricing();
+    let scn = scenario(0, "core:cobra_mk3", 5000);
+    let mut w = World::new(reg.clone(), &scn, 1, &pricing).unwrap();
+
+    let player = PlayerId(0);
+    let ship = reg.ship_id("core:cobra_mk3").unwrap();
+    let lave = reg.system_id("core:lave").unwrap();
+    let food = reg.commodity_id("core:food").unwrap();
+    w.queue_command(Command::Spawn { player, ship, at: lave, capital: 5000 });
+    w.tick();
+    let tid = player_trader_id(&w, player);
+    w.queue_command(Command::ScoopCargo { player, trader: tid, commodity: food, qty: 3 });
+    w.tick();
+    let cap = w.traders()[0].capital;
+
+    w.queue_command(Command::Jettison { player, trader: tid, commodity: food, qty: 2 });
+    w.tick();
+    assert_eq!(w.traders()[0].cargo.get(&food).copied(), Some(1));
+    assert_eq!(w.traders()[0].capital, cap, "jettison neither pays nor costs");
+
+    // More than is held: rejected, hold unchanged.
+    let rejected = w.commands_rejected();
+    w.queue_command(Command::Jettison { player, trader: tid, commodity: food, qty: 2 });
+    w.tick();
+    assert_eq!(w.commands_rejected(), rejected + 1);
+    assert_eq!(w.traders()[0].cargo.get(&food).copied(), Some(1));
+
+    // The last unit leaves no empty entry behind.
+    w.queue_command(Command::Jettison { player, trader: tid, commodity: food, qty: 1 });
+    w.tick();
+    assert!(!w.traders()[0].cargo.contains_key(&food));
+}
+
+#[test]
 fn invalid_commands_are_rejected_without_side_effects() {
     let reg = Arc::new(load_and_link(&core_mods_path(), &pricing_names()).expect("core mod links"));
     let pricing = builtin_pricing();
@@ -1494,6 +1534,7 @@ fn courier_contracts_are_generated_and_fulfilled_on_arrival() {
 fn dangerous_reg() -> Arc<Registry> {
     let merged = MergedContent {
         equipment: Vec::new(),
+        ai_roles: Vec::new(),
         scripts: vec![],
         commodities: vec![CommodityDef {
             illegal: false,
@@ -1566,6 +1607,7 @@ fn dangerous_reg() -> Arc<Registry> {
                     acceleration: 1000.0,
                 }),
                 visual: None,
+                flight: None,
             },
             ShipDef {
                 id: "t:pirate".into(),
@@ -1576,6 +1618,7 @@ fn dangerous_reg() -> Arc<Registry> {
                 max_speed: 1.0,
                 combat: None, // unarmed: deals no damage,
                 visual: None,
+                flight: None,
             },
         ],
     };
@@ -1900,6 +1943,7 @@ fn lending_unavailable_without_a_loan_config() {
 fn deadly_reg() -> Arc<Registry> {
     let merged = MergedContent {
         equipment: Vec::new(),
+        ai_roles: Vec::new(),
         scripts: vec![],
         commodities: vec![CommodityDef {
             illegal: false,
@@ -1964,6 +2008,7 @@ fn deadly_reg() -> Arc<Registry> {
                 max_speed: 10.0,
                 combat: None, // unarmed prey,
                 visual: None,
+                flight: None,
             },
             ShipDef {
                 id: "t:raider".into(),
@@ -1982,6 +2027,7 @@ fn deadly_reg() -> Arc<Registry> {
                     acceleration: 100.0,
                 }),
                 visual: None,
+                flight: None,
             },
         ],
     };
@@ -2086,6 +2132,7 @@ fn insurance_commands_are_validated() {
 fn static_reg() -> Arc<Registry> {
     let merged = MergedContent {
         equipment: Vec::new(),
+        ai_roles: Vec::new(),
         scripts: vec![],
         commodities: vec![CommodityDef {
             illegal: false,
@@ -2119,6 +2166,7 @@ fn static_reg() -> Arc<Registry> {
             max_speed: 100.0,
             combat: None,
             visual: None,
+            flight: None,
         }],
     };
     Arc::new(link(merged, &pricing_names()).expect("static registry links"))
@@ -2276,9 +2324,11 @@ fn grind_reg() -> Arc<Registry> {
             acceleration: 40.0,
         }),
         visual: None,
+        flight: None,
     };
     let merged = MergedContent {
         equipment: Vec::new(),
+        ai_roles: Vec::new(),
         scripts: vec![],
         commodities: vec![CommodityDef {
             illegal: false,
@@ -2515,6 +2565,7 @@ fn a_scripted_pricing_strategy_drives_the_market() {
     // A one-system galaxy whose market selects the scripted strategy by name.
     let merged = MergedContent {
         equipment: Vec::new(),
+        ai_roles: Vec::new(),
         scripts: vec![],
         commodities: vec![CommodityDef {
             illegal: false,
@@ -2548,6 +2599,7 @@ fn a_scripted_pricing_strategy_drives_the_market() {
             max_speed: 1.0,
             combat: None,
             visual: None,
+            flight: None,
         }],
     };
     let reg = Arc::new(link(merged, &known).expect("links with the scripted strategy registered"));

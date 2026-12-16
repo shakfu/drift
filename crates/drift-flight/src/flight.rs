@@ -1,100 +1,71 @@
-//! Arcade in-system flight — the engine-agnostic kinematic model for M2.
+//! In-system flight: Oolite's inertialess model, engine-agnostic.
 //!
-//! A [`Ship`] carries a position, velocity, and orientation, and advances under
-//! player [`Controls`] with an arcade feel: thrust accelerates along the ship's
-//! nose, a light drag bleeds off speed so it is not purely Newtonian, and turning
-//! rotates the ship in its own local axes. This is deliberately *not* the abstract
-//! galaxy simulation — it is a real-time, client-side layer for the player's own
-//! ship, tested here without any graphics engine.
+//! A [`Ship`] always moves along its nose at a scalar speed in `[0, max]`; there
+//! is no sideslip and no reverse. The speed chases the throttle setpoint at the
+//! hull's thrust, and each rotation axis has a rate that builds toward the
+//! stick at twice its maximum per second and decays at 1 rad/s^2 when released.
+//! Ported from Oolite's `pollFlightControls` and `ShipEntity` (GPLv2-or-later,
+//! (c) Giles C Williams, Jens Ayton and contributors). Units are Oolite's:
+//! metres and seconds.
 //!
-//! Conventions match Bevy's: `-Z` is forward, `+Y` is up. Types are `glam`'s, which
-//! are the same types Bevy uses, so the app moves a ship by writing this model's
-//! `position`/`rotation` straight onto a `Transform`.
+//! Conventions match Bevy's: `-Z` is forward, `+Y` is up. Types are `glam`'s, so
+//! the app writes `position`/`rotation` straight onto a `Transform`.
 
+use drift_data::FlightStats;
 use glam::{EulerRot, Quat, Vec3};
 
-/// Thrust acceleration (world units / s^2) at full throttle, for the reference
-/// hull. See [`Handling`].
-pub const ACCEL: f32 = 45.0;
-/// Speed cap (world units / s) for the reference hull. See [`Handling`].
-pub const MAX_SPEED: f32 = 140.0;
-/// Turn rate (radians / s) at full deflection, per axis — brisk enough to keep a
-/// bogey in the reticle in a dogfight.
-pub const TURN_RATE: f32 = 2.2;
-/// Fraction of speed bled off per second with no thrust — the arcade "space
-/// friction" that makes the ship handle rather than drift forever.
-const DRAG: f32 = 0.5;
+/// Oolite's `SHIP_THRUST_FACTOR`: speed changes at this times `thrust`, in m/s^2.
+pub const THRUST_FACTOR: f32 = 5.0;
+/// Rotation rates decay at this many rad/s^2 when the stick is released
+/// (Oolite's `ROLL_DAMPING_FACTOR` and siblings).
+pub const RATE_DAMPING: f32 = 1.0;
 
-/// How a particular hull flies: its top speed, thrust, and turn rate.
-///
-/// Split out of the constants above so a ship's handling can come from
-/// `ShipDef` rather than being the same for everything that flies (REVIEW.md
-/// 3.11). [`Handling::default`] is the reference hull — the tuning the game was
-/// built around — and every other ship is expressed relative to it, so putting
-/// the data in charge does not silently re-tune the pacing of a corridor
-/// crossing.
+/// How a hull flies.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Handling {
-    /// Speed cap (world units / s).
+    /// Top speed, m/s.
     pub max_speed: f32,
-    /// Thrust acceleration (world units / s^2) at full throttle.
+    /// Rate of speed change, m/s^2.
     pub accel: f32,
-    /// Turn rate (radians / s) at full deflection, per axis.
-    pub turn_rate: f32,
+    /// Maximum rotation rates, rad/s.
+    pub max_roll: f32,
+    pub max_pitch: f32,
+    pub max_yaw: f32,
 }
 
 impl Default for Handling {
+    /// The reference hull: Oolite's Cobra Mk III.
     fn default() -> Self {
-        Self { max_speed: MAX_SPEED, accel: ACCEL, turn_rate: TURN_RATE }
+        Self::from_def(350.0, Some(FlightStats { max_roll: 2.0, max_pitch: 1.0, max_yaw: None, thrust: 32.0 }))
     }
 }
 
 impl Handling {
-    /// Build handling for a hull from its content stats, relative to the
-    /// reference hull.
-    ///
-    /// `speed` is `ShipDef::max_speed` and `accel` is `CombatStats::acceleration`
-    /// — both on the *simulation's* scale, which is not the flight layer's. The
-    /// two are therefore divided by the reference hull's values (a Cobra Mk III:
-    /// `max_speed` 350, `acceleration` 30) and multiplied by the flight
-    /// constants, so a Cobra flies exactly as it does today and a Python is
-    /// genuinely the slower, heavier ship the data says it is.
-    ///
-    /// Turn rate has no field in the schema, so it is derived from thrust — the
-    /// nimble ships are the ones that also accelerate — and clamped to a band, so
-    /// no hull is either uncontrollable or unable to bring its nose around.
-    pub fn from_stats(speed: f64, accel: f64) -> Self {
-        let speed_ratio = (speed / REFERENCE_SPEED).max(0.05) as f32;
-        let accel_ratio = if accel > 0.0 {
-            (accel / REFERENCE_ACCEL) as f32
-        } else {
-            1.0
-        };
+    /// Handling from `ShipDef::max_speed` and its optional `flight` block, with
+    /// Oolite's defaults where the block is absent.
+    pub fn from_def(max_speed: f64, flight: Option<FlightStats>) -> Self {
+        let f = flight.unwrap_or_default();
         Self {
-            max_speed: MAX_SPEED * speed_ratio,
-            accel: ACCEL * accel_ratio,
-            turn_rate: TURN_RATE * accel_ratio.clamp(TURN_MIN_RATIO, TURN_MAX_RATIO),
+            max_speed: max_speed as f32,
+            accel: THRUST_FACTOR * f.thrust,
+            max_roll: f.max_roll,
+            max_pitch: f.max_pitch,
+            max_yaw: f.yaw(),
         }
     }
 }
-
-/// The reference hull's `ShipDef::max_speed` (a Cobra Mk III). Dividing by it is
-/// what keeps today's tuning exactly as it is for the player's own ship.
-pub const REFERENCE_SPEED: f64 = 350.0;
-/// The reference hull's `CombatStats::acceleration`.
-pub const REFERENCE_ACCEL: f64 = 30.0;
-/// Bounds on how far a hull's turn rate may stray from the reference, so a heavy
-/// freighter still comes about and a light raider is still flyable.
-const TURN_MIN_RATIO: f32 = 0.55;
-const TURN_MAX_RATIO: f32 = 1.35;
 
 /// A ship's real-time kinematic state.
 #[derive(Debug, Clone, Copy)]
 pub struct Ship {
     pub position: Vec3,
-    pub velocity: Vec3,
     pub rotation: Quat,
-    /// How this hull flies. Defaults to the reference hull.
+    /// Forward speed, m/s, in `[0, handling.max_speed]`.
+    pub speed: f32,
+    /// Current rotation rates, rad/s: `x` pitch, `y` yaw, `z` roll.
+    pub rates: Vec3,
+    /// Always `forward() * speed`, refreshed by [`Ship::step`].
+    pub velocity: Vec3,
     pub handling: Handling,
 }
 
@@ -102,17 +73,19 @@ impl Default for Ship {
     fn default() -> Self {
         Self {
             position: Vec3::ZERO,
-            velocity: Vec3::ZERO,
             rotation: Quat::IDENTITY,
+            speed: 0.0,
+            rates: Vec3::ZERO,
+            velocity: Vec3::ZERO,
             handling: Handling::default(),
         }
     }
 }
 
-/// Player flight input, each component in `[-1, 1]`.
+/// Flight input, each component in `[-1, 1]`.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Controls {
-    /// Forward (`+1`) / reverse (`-1`) throttle.
+    /// Speed setpoint as a fraction of top speed; negative is treated as zero.
     pub thrust: f32,
     /// Nose up (`+1`) / down (`-1`).
     pub pitch: f32,
@@ -120,6 +93,17 @@ pub struct Controls {
     pub yaw: f32,
     /// Roll left (`+1`) / right (`-1`).
     pub roll: f32,
+}
+
+/// Move `rate` toward `stick * max`: at `2 * max` per second while the stick is
+/// deflected, decaying at [`RATE_DAMPING`] once it is released.
+fn slew_rate(rate: f32, stick: f32, max: f32, dt: f32) -> f32 {
+    let (target, step) = if stick == 0.0 {
+        (0.0, RATE_DAMPING * dt)
+    } else {
+        (stick.clamp(-1.0, 1.0) * max, 2.0 * max * dt)
+    };
+    rate + (target - rate).clamp(-step, step)
 }
 
 impl Ship {
@@ -133,83 +117,53 @@ impl Ship {
         self.rotation * Vec3::Y
     }
 
-    /// Current speed (world units / s).
+    /// Current speed, m/s.
     pub fn speed(&self) -> f32 {
-        self.velocity.length()
+        self.speed
     }
 
-    /// Advance the ship by `dt` seconds under `c`. Rotation is applied in the
-    /// ship's local axes; thrust accelerates along the (post-rotation) nose; drag
-    /// and a speed cap keep handling arcade-tight.
+    /// Stop dead: no speed, no rotation.
+    pub fn halt(&mut self) {
+        self.speed = 0.0;
+        self.rates = Vec3::ZERO;
+        self.velocity = Vec3::ZERO;
+    }
+
+    /// Advance by `dt` seconds under `c`.
     pub fn step(&mut self, c: &Controls, dt: f32) {
-        // Turn first, in local space, so thrust applies along the new heading.
-        let rate = self.handling.turn_rate;
-        let turn = Quat::from_euler(
-            EulerRot::YXZ,
-            c.yaw * rate * dt,
-            c.pitch * rate * dt,
-            c.roll * rate * dt,
+        let h = self.handling;
+        self.rates = Vec3::new(
+            slew_rate(self.rates.x, c.pitch, h.max_pitch, dt),
+            slew_rate(self.rates.y, c.yaw, h.max_yaw, dt),
+            slew_rate(self.rates.z, c.roll, h.max_roll, dt),
         );
-        self.rotation = (self.rotation * turn).normalize();
+        let r = self.rates * dt;
+        self.rotation = (self.rotation * Quat::from_euler(EulerRot::YXZ, r.y, r.x, r.z)).normalize();
 
-        // Thrust along the nose.
-        self.velocity += self.forward() * (c.thrust * self.handling.accel) * dt;
-        // Light drag, then clamp speed.
-        self.velocity *= (1.0 - DRAG * dt).clamp(0.0, 1.0);
-        let speed = self.velocity.length();
-        if speed > self.handling.max_speed {
-            self.velocity = self.velocity / speed * self.handling.max_speed;
-        }
-
+        let target = c.thrust.clamp(0.0, 1.0) * h.max_speed;
+        self.speed += (target - self.speed).clamp(-h.accel * dt, h.accel * dt);
+        self.velocity = self.forward() * self.speed;
         self.position += self.velocity * dt;
     }
 }
 
-/// A held throttle setpoint in `[-1, 1]` with a **zero detent**.
-///
-/// Set-and-hold throttle (Elite-style) rather than momentary thrust: the client
-/// slews it up/down and the flight model thrusts to hold it. The detent makes zero
-/// sticky — slewing into `0` parks there and holds while the key is still down, so
-/// the pilot settles on a dead stop without sliding through into reverse; crossing
-/// into the opposite sign takes a deliberate release-and-press. Kept here (engine-
-/// agnostic) so the detent behaviour is unit-tested; the app wraps it as a Bevy
-/// resource.
+/// A held throttle setpoint in `[0, 1]`: Oolite's speed keys raise and lower it
+/// and it stays where it is left.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Throttle {
-    /// Current setpoint, `-1` (full reverse) to `+1` (full ahead).
     pub level: f32,
-    /// Latched once the throttle has parked at the zero detent. Cleared when the
-    /// throttle keys are released (`step` with `input == 0`), which re-arms
-    /// crossing zero on the next press.
-    pub at_zero_detent: bool,
 }
 
 impl Throttle {
-    /// Advance the throttle one frame. `input` is the raw axis (`+1` raise, `-1`
-    /// lower, `0` released), `rate` the slew per second, `dt` the timestep.
+    /// Advance one frame. `input` is the raw axis (`+1` raise, `-1` lower, `0`
+    /// released), `rate` the slew per second.
     pub fn step(&mut self, input: i32, rate: f32, dt: f32) {
-        if input == 0 {
-            // Released: re-arm so the next press may cross zero.
-            self.at_zero_detent = false;
-            return;
-        }
-        let next = self.level + input as f32 * rate * dt;
-        if (self.level > 0.0 && next <= 0.0) || (self.level < 0.0 && next >= 0.0) {
-            // Slewed into the zero detent: stop exactly at zero and latch.
-            self.level = 0.0;
-            self.at_zero_detent = true;
-        } else if self.at_zero_detent && self.level == 0.0 {
-            // Parked at the detent with the key still held: hold zero until release.
-            self.level = 0.0;
-        } else {
-            self.level = next.clamp(-1.0, 1.0);
-        }
+        self.level = (self.level + input as f32 * rate * dt).clamp(0.0, 1.0);
     }
 
-    /// Cut to a parked dead stop (the client's `X` key).
+    /// Cut to a dead stop (the client's `X` key).
     pub fn stop(&mut self) {
         self.level = 0.0;
-        self.at_zero_detent = true;
     }
 }
 
@@ -217,155 +171,97 @@ impl Throttle {
 mod tests {
     use super::*;
 
-    fn approx(a: Vec3, b: Vec3) -> bool {
-        (a - b).length() < 1e-3
-    }
-
-    #[test]
-    fn throttle_parks_at_zero_without_overshooting_into_reverse() {
-        // Held reverse from a positive setting must settle on a dead stop, not slide
-        // through into negative — the whole point of the detent.
-        let mut t = Throttle { level: 0.6, at_zero_detent: false };
-        for _ in 0..1000 {
-            t.step(-1, 1.2, 0.1);
-            assert!(t.level >= 0.0, "held reverse never overshoots past zero: {}", t.level);
+    fn run(s: &mut Ship, c: Controls, seconds: f32) {
+        let dt = 1.0 / 60.0;
+        for _ in 0..(seconds / dt).round() as usize {
+            s.step(&c, dt);
         }
-        assert_eq!(t.level, 0.0, "settled exactly on the stop");
-        assert!(t.at_zero_detent, "and latched the detent");
     }
 
     #[test]
-    fn crossing_zero_needs_a_fresh_press() {
-        // Parked at the detent, still holding down: stays at zero.
-        let mut t = Throttle { level: 0.0, at_zero_detent: true };
-        t.step(-1, 1.2, 0.1);
-        assert_eq!(t.level, 0.0, "held key stays parked at the detent");
-        // Release re-arms, then a fresh press crosses into reverse.
-        t.step(0, 1.2, 0.1);
-        assert!(!t.at_zero_detent, "release clears the latch");
-        t.step(-1, 1.2, 0.1);
-        assert!(t.level < 0.0, "a fresh press crosses into reverse");
+    fn the_reference_hull_is_oolites_cobra() {
+        let h = Handling::default();
+        assert_eq!((h.max_speed, h.accel), (350.0, 160.0), "350 m/s, thrust 32 x 5");
+        assert_eq!((h.max_roll, h.max_pitch, h.max_yaw), (2.0, 1.0, 1.0), "yaw defaults to pitch");
     }
 
     #[test]
-    fn detent_is_symmetric_from_reverse() {
-        // Raising out of reverse also stops at zero rather than shooting to forward.
-        let mut t = Throttle { level: -0.5, at_zero_detent: false };
-        for _ in 0..1000 {
-            t.step(1, 1.2, 0.1);
-            assert!(t.level <= 0.0, "held forward from reverse never overshoots: {}", t.level);
-        }
-        assert_eq!(t.level, 0.0);
-        assert!(t.at_zero_detent);
+    fn absent_flight_stats_take_oolites_defaults() {
+        let h = Handling::from_def(300.0, None);
+        assert_eq!((h.accel, h.max_roll, h.max_pitch, h.max_yaw), (75.0, 2.0, 1.0, 1.0));
     }
 
     #[test]
-    fn throttle_is_clamped_and_stop_parks() {
+    fn a_ship_always_flies_along_its_nose() {
+        let mut s = Ship::default();
+        run(&mut s, Controls { thrust: 1.0, ..Default::default() }, 1.0);
+        run(&mut s, Controls { thrust: 1.0, yaw: 1.0, ..Default::default() }, 1.0);
+        let along = s.velocity.normalize().dot(s.forward());
+        assert!(along > 0.9999, "no sideslip after a turn: {along}");
+        assert!((s.velocity.length() - s.speed).abs() < 1e-3);
+    }
+
+    #[test]
+    fn speed_chases_the_setpoint_at_the_thrust_rate_and_never_reverses() {
+        let mut s = Ship::default();
+        run(&mut s, Controls { thrust: 1.0, ..Default::default() }, 1.0);
+        assert!((s.speed - 160.0).abs() < 1.0, "160 m/s^2 for a Cobra: {}", s.speed);
+        run(&mut s, Controls { thrust: 1.0, ..Default::default() }, 5.0);
+        assert!((s.speed - 350.0).abs() < 1e-3, "held at top speed: {}", s.speed);
+        run(&mut s, Controls { thrust: -1.0, ..Default::default() }, 10.0);
+        assert_eq!(s.speed, 0.0, "a negative setpoint stops, it does not reverse");
+    }
+
+    #[test]
+    fn rotation_rates_build_up_and_decay() {
+        let mut s = Ship::default();
+        // Pitch builds at 2 x max per second: a Cobra reaches 1 rad/s in 0.5 s.
+        run(&mut s, Controls { pitch: 1.0, ..Default::default() }, 0.25);
+        assert!((s.rates.x - 0.5).abs() < 0.02, "half way after 0.25 s: {}", s.rates.x);
+        run(&mut s, Controls { pitch: 1.0, ..Default::default() }, 1.0);
+        assert!((s.rates.x - 1.0).abs() < 1e-4, "capped at max_pitch: {}", s.rates.x);
+        // Released, it decays at 1 rad/s^2.
+        run(&mut s, Controls::default(), 0.5);
+        assert!((s.rates.x - 0.5).abs() < 0.02, "decaying: {}", s.rates.x);
+        run(&mut s, Controls::default(), 1.0);
+        assert_eq!(s.rates.x, 0.0, "and stops without overshoot");
+    }
+
+    #[test]
+    fn roll_is_faster_than_pitch_on_a_cobra() {
+        let mut s = Ship::default();
+        run(&mut s, Controls { roll: 1.0, pitch: 1.0, ..Default::default() }, 2.0);
+        assert_eq!((s.rates.z, s.rates.x), (2.0, 1.0));
+    }
+
+    #[test]
+    fn yaw_turns_the_nose() {
+        let mut s = Ship::default();
+        run(&mut s, Controls { yaw: 1.0, ..Default::default() }, 1.0);
+        let f = s.forward();
+        assert!(f.x < -0.1, "positive yaw swings the nose left: {f}");
+        assert!((f.length() - 1.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn halt_stops_everything() {
+        let mut s = Ship::default();
+        run(&mut s, Controls { thrust: 1.0, roll: 1.0, ..Default::default() }, 1.0);
+        s.halt();
+        assert_eq!((s.speed, s.rates, s.velocity), (0.0, Vec3::ZERO, Vec3::ZERO));
+    }
+
+    #[test]
+    fn throttle_holds_and_clamps_to_zero_and_full() {
         let mut t = Throttle::default();
-        for _ in 0..1000 {
-            t.step(1, 1.2, 0.1);
-        }
-        assert!(t.level <= 1.0 + 1e-6 && t.level >= 0.99, "reaches and holds full ahead");
+        t.step(-1, 1.0, 1.0);
+        assert_eq!(t.level, 0.0, "no reverse");
+        t.step(1, 0.5, 1.0);
+        t.step(0, 0.5, 1.0);
+        assert_eq!(t.level, 0.5, "held where it was left");
+        t.step(1, 1.0, 5.0);
+        assert_eq!(t.level, 1.0);
         t.stop();
         assert_eq!(t.level, 0.0);
-        assert!(t.at_zero_detent, "stop parks at the detent");
-    }
-
-    #[test]
-    fn thrust_accelerates_along_the_nose() {
-        let mut s = Ship::default(); // facing -Z
-        s.step(&Controls { thrust: 1.0, ..Default::default() }, 0.1);
-        // Moved forward (toward -Z), with no sideways drift.
-        assert!(s.position.z < 0.0, "thrust moves the ship forward: {:?}", s.position);
-        assert!(s.position.x.abs() < 1e-4 && s.position.y.abs() < 1e-4);
-        assert!(s.speed() > 0.0);
-    }
-
-    #[test]
-    fn drag_bleeds_speed_with_no_thrust() {
-        let mut s = Ship { velocity: Vec3::new(0.0, 0.0, -50.0), ..Default::default() };
-        let before = s.speed();
-        for _ in 0..10 {
-            s.step(&Controls::default(), 0.1);
-        }
-        assert!(s.speed() < before, "coasting bleeds speed: {} -> {}", before, s.speed());
-    }
-
-    #[test]
-    fn the_reference_hull_flies_exactly_as_it_did_before() {
-        // `Handling::from_stats` is relative to the Cobra Mk III, so the player's
-        // own ship must come out at the constants the corridor was laid out
-        // against. Any drift here re-tunes the pacing of every system visit.
-        let h = Handling::from_stats(REFERENCE_SPEED, REFERENCE_ACCEL);
-        assert_eq!(h, Handling::default());
-    }
-
-    #[test]
-    fn a_freighter_is_slower_and_less_nimble_than_a_raider() {
-        // Core content: a Python (max_speed 200, acceleration 14) against a
-        // Pirate Raider (340, 34).
-        let python = Handling::from_stats(200.0, 14.0);
-        let raider = Handling::from_stats(340.0, 34.0);
-        assert!(python.max_speed < raider.max_speed);
-        assert!(python.accel < raider.accel);
-        assert!(python.turn_rate < raider.turn_rate, "the heavy hull comes about slower");
-    }
-
-    #[test]
-    fn turn_rate_stays_inside_a_flyable_band() {
-        // Content is moddable, so absurd stats must not produce a ship that spins
-        // uncontrollably or cannot bring its nose around at all.
-        let wild = Handling::from_stats(1000.0, 10_000.0);
-        let sluggish = Handling::from_stats(1.0, 0.01);
-        assert!(wild.turn_rate <= TURN_RATE * TURN_MAX_RATIO + 1e-4);
-        assert!(sluggish.turn_rate >= TURN_RATE * TURN_MIN_RATIO - 1e-4);
-    }
-
-    #[test]
-    fn an_unarmed_hull_still_gets_reference_thrust() {
-        // A ship with no `combat` block has no `acceleration`; it must fall back
-        // to the reference rather than to zero thrust and an unflyable ship.
-        let civilian = Handling::from_stats(300.0, 0.0);
-        assert_eq!(civilian.accel, ACCEL);
-        assert_eq!(civilian.turn_rate, TURN_RATE);
-    }
-
-    #[test]
-    fn a_ship_is_capped_by_its_own_top_speed_not_a_global_one() {
-        let mut slow = Ship { handling: Handling::from_stats(100.0, 30.0), ..Ship::default() };
-        let full = Controls { thrust: 1.0, ..Controls::default() };
-        for _ in 0..2000 {
-            slow.step(&full, 1.0 / 60.0);
-        }
-        assert!(
-            slow.speed() <= slow.handling.max_speed + 1e-2,
-            "a slow hull is held to its own cap: {} vs {}",
-            slow.speed(),
-            slow.handling.max_speed
-        );
-        assert!(slow.handling.max_speed < MAX_SPEED, "and that cap is below the reference");
-    }
-
-    #[test]
-    fn speed_is_capped() {
-        let mut s = Ship::default();
-        // Full throttle for a long time can never exceed the cap.
-        for _ in 0..1000 {
-            s.step(&Controls { thrust: 1.0, ..Default::default() }, 0.1);
-        }
-        assert!(s.speed() <= MAX_SPEED + 1e-2, "speed cap holds: {}", s.speed());
-    }
-
-    #[test]
-    fn yaw_rotates_the_heading() {
-        let mut s = Ship::default();
-        let f0 = s.forward();
-        // Yaw for a bit; the nose should swing away from straight ahead.
-        for _ in 0..20 {
-            s.step(&Controls { yaw: 1.0, ..Default::default() }, 0.05);
-        }
-        let f1 = s.forward();
-        assert!(!approx(f0, f1), "yaw changes the heading");
-        assert!((f1.length() - 1.0).abs() < 1e-3, "heading stays a unit vector");
     }
 }

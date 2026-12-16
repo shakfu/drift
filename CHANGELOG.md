@@ -8,6 +8,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **Pirates take tribute.** `D` jettisons one unit of the cheapest good in the hold (`Command::Jettison`, all-or-nothing). Each pirate pack demands `ai::cargo_demand` units, about 5-15% of the hold depending on government, as in Oolite's `behaviourRobTarget`. Once paid, `core:pirate` stops attacking, scoops the canisters, and fights back only against whoever shoots it. NPCs now remember their attacker for `ai::ATTACK_MEMORY` seconds: bolts and missiles carry their shooter, and the beam reports the player. The HUD shows the demand while a pack is on you.
+
+- **Traders fly.** Sim traders in the current system are now ships, not static scenery. The `core:trader` role flies them to the docking slot, where they leave the scene, and runs them from whoever shoots. Shooting one is a crime (`Faction::Civilian`, `Faction::is_crime`). A destroyed trader spills cargo but, like a downed navy ship, never reaches the sim. They show yellow on the scanner. Pirates do not yet prey on them.
+
+- **NPC AI as content: Oolite-style priority trees.** Pirates and navy ships now fly the `core:pirate` and `core:navy` roles in `mods/core/ai/roles.ron`. A role is an ordered list of `condition` / `configuration` / `behaviour` entries with `truebranch` / `falsebranch`. The evaluator (`drift_flight::priority`) is a port of `_reconsiderList` from Oolite's `oolite-priorityai.js`. RON trees over Rhai scripts because primitives are closed enums: a misspelled name fails at parse, and `AiRoleDef::validate` rejects malformed trees at link. A ship re-decides on its `reconsider` timer, when hit, or when its target disappears; it no longer re-targets the nearest enemy every frame. Replaces `ai::Stance`; the two trees reproduce its behaviour. AI roles are not in `content_hash`, so editing a tree does not invalidate saves.
+
 Progression — the ratchet (REVIEW.md items 1-5)
 
 - **Persistence.** Docking writes the career to disk and launching resumes it. `drift_economy::WorldState` is the world's mutable state made owned and round-trippable — the deserializable twin of the borrow-only `Snapshot` — with `World::save_state`/`load_state`; `drift_flight::save` adds the cockpit half (fuel, ordnance, bounty, kills) and an atomic write. A save carries the `Registry::content_hash`, scenario and seed it was made against and is *refused* on a mismatch rather than forced into a galaxy it does not fit. A resumed run is proved byte-identical to the run it continues. `start_session` no longer hardcodes seed 42 / Lave / 5,000 cr: the seed is the scenario's own, overridable with `DRIFT_SEED`, and the save file with `DRIFT_SAVE`.
@@ -35,6 +41,10 @@ Combat — decisions rather than rate limits (REVIEW.md items 6-7)
 - **System flavour text** (`SystemDef.description`), the last third of Elite's three-token legibility, on the HUD alongside danger, tech level and government.
 
 ### Fixed
+
+- **Sound no longer crashes the game.** Every clip in `drift_flight::sound` is a WAV, but Bevy 0.16 decodes only Vorbis by default. The first sound played panicked in `rodio` with `UnrecognizedFormat`. `drift-flight` now enables Bevy's `wav` feature.
+
+- **The police hunt wanted pilots again.** The nerve rewrite of `ally_ai` (`4a10865`) dropped the check on the player's legal status, so a Fugitive was never attacked. That rewrite also had navy bolts fire as faction 0, the player's faction: navy crossfire hit other navy ships and added to the player's bounty. `core:navy` now ranks targets as fugitives, then pirates, then offenders, via new tree primitives `scanner_contains_fugitive` / `scanner_contains_offender` and `acquire_fugitive` / `acquire_offender`. Bolt factions are a `combat::Faction` enum whose hit rule (`Faction::hits`) is unit-tested; navy bolts strike the player only while wanted. A navy ship attacking the player (`ai::Mind::attacking`) shows red on the scanner, is counted on the HUD (`NAVY n (k HUNTING YOU)`), and mass-locks the torus drive, so a fugitive cannot cruise away from the police.
 
 - **Scooped cargo is no longer partially destroyed.** `scoop_cargo` checked only that *some* room existed, then queued the canister's full quantity and despawned it, while `Command::ScoopCargo` clamped to what fitted and returned `Ok` — so flying over a 3-unit canister with 1 unit of room silently lost 2. The client now takes only what fits and leaves the remainder drifting.
 
@@ -199,6 +209,16 @@ Content and docs
 - Developer docs under `docs/dev/`: `architecture.md`, `roadmap.md`, `multiplayer.md`.
 
 ### Changed
+
+- Relicensed from MIT to GPL-3.0-or-later, so Oolite's GPLv2-or-later code and assets can be ported. GPLv3 over GPLv2 because `winit` and 13 other dependencies are Apache-2.0-only, which is incompatible with GPLv2.
+
+- **Oolite's flight model.** `drift_flight::flight` is now inertialess: a ship always moves along its nose at a speed in `[0, max_speed]`, with no reverse and no throttle detent. Speed changes at 5 x `thrust` m/s^2, and turn rates build at 2 x their maximum per second and decay at 1 rad/s^2, as in Oolite's `PlayerEntity`. An optional `ShipDef.flight` block (`max_roll`, `max_pitch`, `max_yaw`, `thrust`) carries each hull's handling; the core ships use their Oolite counterparts' figures. Inertia was the alternative. It made NPC pursuit fragile and made the throttle mean acceleration rather than speed.
+
+- **The world is in metres, at Oolite's scale.** A Cobra is 130 m long and tops out at 350 m/s. The scanner and mass-lock reach 25.6 km, lasers 12.5-15 km, and the corridor is 300 km: about 27 s on the torus drive (32 x top speed) and 14 min on engines. Injectors give 7 x top speed. Missiles fly at 750 m/s and turn at 8 rad/s. Ranges without an Oolite figure were scaled by 31 (130 m / 4.2 old units). The torus and injectors now scale with the hull, where before they were fixed speeds.
+
+- **Lasers hit instantly.** Every laser is now a ray resolved on the frame it fires, against the nearest ship its faction may hit (`targeting::ray_hit`). The lead pip is gone, because there is no lead to judge: put the nose on the target. The beam laser is now a 10 Hz repeating laser, as in Oolite, and so obeys the same faction and crime rules as the others; before, it ignored them. NPCs fire only when their nose ray would hit. Missiles still home.
+
+- **Engine glows fit their hulls.** Each glow is now a flat disc on the ship's tail point, sized from its `visual` block; before, a fixed sphere bulged through the hull. The player's glow grows and brightens with speed and flares on the torus drive or injectors, so speed reads without the gauge.
 
 - Renamed the project from `cobra` to `drift` (crates `drift-*`, binary `drift`). The "Cobra Mk III" ship keeps its name — that is Elite content, not the project name.
 
