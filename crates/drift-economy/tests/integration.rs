@@ -3018,3 +3018,35 @@ fn contraband_is_only_sold_where_the_law_is_thin() {
         }
     }
 }
+
+/// A navy patrol must not be trapped. Orerve is lawless but every neighbour is
+/// safe; when roaming was limited to lawless neighbours, a patrol that reached
+/// Orerve stayed there for good.
+#[test]
+fn navy_patrols_are_never_trapped() {
+    let reg = Arc::new(load_and_link(&core_mods_path(), &pricing_names()).expect("core mod links"));
+    let pricing = builtin_pricing();
+    let mut scn = scenario_piracy(0, "core:cobra_mk3", "core:pirate", 0.0, 0.0);
+    scn.piracy = None;
+    scn.navy = Some(NavyConfig {
+        ship: "core:navy".into(),
+        fleet_size: 6,
+        reinforce_interval: 40,
+        upkeep: 0,
+        funding: 0,
+    });
+    let mut w = World::new(reg, &scn, 42, &pricing).unwrap();
+    let mut visited: std::collections::HashMap<u64, HashSet<u32>> = Default::default();
+    for _ in 0..2000 {
+        w.tick();
+        for p in w.navy() {
+            if let Some(s) = p.docked_at() {
+                visited.entry(p.id.0).or_default().insert(s.0);
+            }
+        }
+    }
+    assert!(!visited.is_empty(), "the navy should have spawned");
+    for (id, systems) in &visited {
+        assert!(systems.len() > 1, "navy patrol {id} never left system {systems:?}");
+    }
+}

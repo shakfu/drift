@@ -36,6 +36,12 @@ use crate::trader::{choose_trade, Trader, TraderId, TraderLocation};
 /// danger-weighted neighbor.
 const ROAM_CHANCE: f64 = 0.12;
 
+/// Roaming weight a navy patrol gives a safe (`danger == 0`) neighbour; lawless
+/// neighbours weigh their danger (0.3-0.5 in `core`). Pirates give safe
+/// neighbours 0 and stay in lawless space. Above 0 so the navy cannot be
+/// trapped in a lawless system whose neighbours are all safe.
+const NAVY_SAFE_ROAM_WEIGHT: f64 = 0.1;
+
 /// Most recent simulation events retained for the debug log (older ones drop off).
 const EVENT_CAP: usize = 2000;
 
@@ -1995,6 +2001,7 @@ impl World {
             &mut self.next_patrol_id,
             &engaged,
             true, // pirates are not funding-constrained
+            0.0,  // pirates never roam into safe space
         );
     }
 
@@ -2024,6 +2031,7 @@ impl World {
             &mut self.next_patrol_id,
             &engaged,
             can_reinforce,
+            NAVY_SAFE_ROAM_WEIGHT,
         );
         self.navy_hunt_pirates();
     }
@@ -2659,6 +2667,7 @@ fn advance_fleet(
     next_id: &mut u64,
     engaged: &HashSet<PatrolId>,
     can_reinforce: bool,
+    safe_weight: f64,
 ) {
     let def = reg.ship(ship);
     let stats = def.combat.unwrap_or_default();
@@ -2675,7 +2684,7 @@ fn advance_fleet(
         patrol.regen_shield(&stats);
         if let PatrolLocation::Docked(sys) = patrol.location {
             if rng.unit_f64() < ROAM_CHANCE {
-                if let Some(dest) = pick_roam_neighbor(reg, sys, rng) {
+                if let Some(dest) = pick_roam_neighbor(reg, sys, safe_weight, rng) {
                     let travel = travel_between(reg, sys, dest, ship);
                     patrol.location = PatrolLocation::InTransit {
                         origin: sys,
@@ -2750,16 +2759,24 @@ fn pick_danger_system(reg: &Registry, rng: &mut DetRng) -> Option<SystemId> {
     weighted_pick(&candidates, rng)
 }
 
-/// A danger-weighted neighbor to roam to. Restricted to `danger > 0` neighbors so
-/// pirates stay confined to lawless space (safe systems remain genuinely safe).
+/// A danger-weighted neighbor to roam to. Safe neighbours weigh `safe_weight`:
+/// 0 keeps pirates in lawless space (safe systems stay safe).
 /// `None` means "stay put".
-fn pick_roam_neighbor(reg: &Registry, sys: SystemId, rng: &mut DetRng) -> Option<SystemId> {
+fn pick_roam_neighbor(
+    reg: &Registry,
+    sys: SystemId,
+    safe_weight: f64,
+    rng: &mut DetRng,
+) -> Option<SystemId> {
     let candidates: Vec<(SystemId, f64)> = reg
         .system(sys)
         .connections
         .iter()
-        .map(|&n| (n, reg.system(n).danger))
-        .filter(|(_, d)| *d > 0.0)
+        .map(|&n| {
+            let d = reg.system(n).danger;
+            (n, if d > 0.0 { d } else { safe_weight })
+        })
+        .filter(|(_, w)| *w > 0.0)
         .collect();
     weighted_pick(&candidates, rng)
 }

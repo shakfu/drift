@@ -9,10 +9,10 @@
 /// 7.0 LY). Hyperspace jumps spend it by distance; the injectors burn it for speed.
 pub const MAX_FUEL: f32 = 7.0;
 
-/// Fuel spent per unit of inter-system distance on a hyperspace jump. Tuned so a
-/// typical adjacent hop costs a couple of units and the tank is good for a few
-/// jumps before a refuel is due.
-pub const FUEL_PER_DISTANCE: f32 = 0.35;
+/// Fuel spent per unit of inter-system distance on a hyperspace jump. At 0.35 the
+/// longest bundled edge (Lave-Xexedi, 22.4) cost 7.8 against a 7.0 tank; at 0.25
+/// every bundled edge fits a full tank (`tests/jump_range.rs`).
+pub const FUEL_PER_DISTANCE: f32 = 0.25;
 
 /// Fuel burned per second while the injectors / torus drive are engaged.
 pub const INJECTOR_BURN: f32 = 0.6;
@@ -21,6 +21,11 @@ pub const INJECTOR_BURN: f32 = 0.6;
 /// at a small minimum so even a neighbour is never free.
 pub fn jump_fuel_cost(distance: f32) -> f32 {
     (distance * FUEL_PER_DISTANCE).max(0.1)
+}
+
+/// Distance between two galaxy-map positions, in the units fuel is priced in.
+pub fn jump_distance(a: [f64; 2], b: [f64; 2]) -> f32 {
+    ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt() as f32
 }
 
 /// Whether a jump of `distance` is affordable with `fuel` in the tank.
@@ -76,7 +81,7 @@ mod tests {
 
     #[test]
     fn jump_cost_scales_with_distance_and_has_a_floor() {
-        assert!((jump_fuel_cost(10.0) - 3.5).abs() < 1e-5);
+        assert!((jump_fuel_cost(10.0) - 2.5).abs() < 1e-5);
         assert!(jump_fuel_cost(0.0) >= 0.1, "even a zero-distance hop is not free");
         assert!(jump_fuel_cost(20.0) > jump_fuel_cost(10.0));
     }
@@ -85,11 +90,17 @@ mod tests {
     fn affordability_respects_the_tank() {
         // A full tank affords a mid-range jump but not an enormous one.
         assert!(can_jump(MAX_FUEL, 10.0));
-        assert!(!can_jump(MAX_FUEL, 25.0), "beyond range on a full tank");
+        assert!(!can_jump(MAX_FUEL, 30.0), "beyond range on a full tank");
         // An empty tank affords nothing.
         assert!(!can_jump(0.0, 5.0));
         // Exactly enough is enough.
         assert!(can_jump(jump_fuel_cost(8.0), 8.0));
+    }
+
+    #[test]
+    fn jump_distance_is_euclidean() {
+        assert!((jump_distance([0.0, 0.0], [3.0, -4.0]) - 5.0).abs() < 1e-6);
+        assert_eq!(jump_distance([2.0, 2.0], [2.0, 2.0]), 0.0);
     }
 
     #[test]

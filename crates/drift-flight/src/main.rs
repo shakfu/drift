@@ -273,6 +273,26 @@ struct PlayerShip;
 struct Flight(Ship);
 #[derive(Component)]
 struct ChaseCamera;
+
+/// Debug: `DRIFT_PIRATES=n` spawns `n` practice pirates near the witchpoint of
+/// every system. They are local-only: the sim does not know them, so a kill pays
+/// no bounty, drops no loot, and does not count toward the rating.
+#[derive(Resource)]
+struct PracticePirates(u32);
+
+/// Marks a practice pirate (see [`PracticePirates`]).
+#[derive(Component)]
+struct Practice;
+
+/// A speck of space dust, kept inside a cube around the camera by [`space_dust`].
+#[derive(Component)]
+struct Dust;
+
+/// Number of dust specks, the half-width (m) of the cube they fill around the
+/// camera, and each speck's radius (m).
+const DUST_COUNT: usize = 400;
+const DUST_HALF_EXTENT: f32 = 2_000.0;
+const DUST_RADIUS: f32 = 1.0;
 #[derive(Component)]
 struct Hud;
 /// A sim trader flown as unarmed traffic in the current system, tagged with
@@ -400,6 +420,20 @@ struct PlayerMissile {
 /// injectors, refilled on docking.
 #[derive(Resource)]
 struct Fuel(f32);
+
+/// A one-line HUD message and its seconds left, for actions the game refuses.
+#[derive(Resource, Default)]
+struct Notice {
+    text: String,
+    ttl: f32,
+}
+
+impl Notice {
+    fn set(&mut self, text: impl Into<String>) {
+        self.text = text.into();
+        self.ttl = 4.0;
+    }
+}
 
 /// A hyperspace jump queued into the sim but not yet resolved.
 ///
@@ -698,6 +732,10 @@ fn main() {
         .insert_resource(FlightInput::default())
         .insert_resource(Ecm::default())
         .insert_resource(PendingJump::default())
+        .insert_resource(Notice::default())
+        .insert_resource(PracticePirates(
+            std::env::var("DRIFT_PIRATES").ok().and_then(|v| v.parse().ok()).unwrap_or(0),
+        ))
         .insert_resource(LockedTarget::default())
         .insert_resource(LockInfo::default())
         .insert_resource(ClearColor(Color::srgb(0.01, 0.01, 0.03)))
@@ -751,6 +789,7 @@ fn main() {
                     fly,
                     engine_throttle,
                     follow_camera,
+                    space_dust,
                     apply_flavour,
                     spin,
                     spin_station,
@@ -1194,6 +1233,25 @@ fn setup(
             Mesh3d(star_mesh.clone()),
             MeshMaterial3d(star_mat.clone()),
             Transform::from_translation(p * 5_000_000.0).with_scale(Vec3::splat(scale)),
+        ));
+    }
+
+    // Space dust: near specks that stream past the camera, so speed reads as
+    // motion. The starfield above is too far away to show any.
+    let dust_mesh = meshes.add(Sphere::new(1.0));
+    let dust_mat = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.55, 0.55, 0.6),
+        emissive: LinearRgba::rgb(0.35, 0.35, 0.4),
+        unlit: true,
+        ..default()
+    });
+    for (i, p) in starfield(DUST_COUNT).into_iter().enumerate() {
+        let r = hash01(i as u32 ^ 0x0d05_7d05) * DUST_HALF_EXTENT;
+        commands.spawn((
+            Dust,
+            Mesh3d(dust_mesh.clone()),
+            MeshMaterial3d(dust_mat.clone()),
+            Transform::from_translation(p * r).with_scale(Vec3::splat(DUST_RADIUS)),
         ));
     }
 
@@ -1741,36 +1799,46 @@ fn jump_input(
     cockpit: Res<Cockpit>,
     fuel: Res<Fuel>,
     mut pending: ResMut<PendingJump>,
+    mut notice: ResMut<Notice>,
 ) {
-    if cockpit.docked || pending.0.is_some() {
-        return; // one jump in flight at a time
-    }
-    let Some(sys) = player.system else {
-        return; // cannot jump mid-transit
-    };
     const DIGITS: [KeyCode; 9] = [
         KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4, KeyCode::Digit5,
         KeyCode::Digit6, KeyCode::Digit7, KeyCode::Digit8, KeyCode::Digit9,
     ];
+    if !keys.any_just_pressed(DIGITS) || pending.0.is_some() {
+        return; // one jump in flight at a time
+    }
+    if cockpit.docked {
+        notice.set("JUMP: undock first");
+        return;
+    }
+    let Some(sys) = player.system else {
+        return; // cannot jump mid-transit
+    };
     let reg = sim.0.world().registry();
     let here = reg.system(sys).position;
-    let connections: Vec<(SystemId, f32)> = reg
+    let connections: Vec<(SystemId, f32, String)> = reg
         .system(sys)
         .connections
-        .clone()
-        .into_iter()
-        .map(|dest| {
-            let p = reg.system(dest).position;
-            let dist = ((p[0] - here[0]).powi(2) + (p[1] - here[1]).powi(2)).sqrt() as f32;
-            (dest, dist)
+        .iter()
+        .map(|&dest| {
+            let d = reg.system(dest);
+            (dest, nav::jump_distance(here, d.position), d.name.clone())
         })
         .collect();
-    for (i, &(dest, dist)) in connections.iter().enumerate().take(9) {
+    for (i, (dest, dist, name)) in connections.into_iter().enumerate().take(9) {
         if keys.just_pressed(DIGITS[i]) {
             // Hyperspace costs fuel by distance; refuse a jump the tank can't make.
             // The tank is *not* debited here — `sync_system` charges it only once
             // the sim confirms the trader actually left.
-            if nav::can_jump(fuel.0, dist) {
+            if !nav::can_jump(fuel.0, dist) {
+                notice.set(format!(
+                    "JUMP REFUSED: {} needs {:.1} fuel, tank has {:.1}. Refuel at the outfitter [O].",
+                    name,
+                    nav::jump_fuel_cost(dist),
+                    fuel.0
+                ));
+            } else {
                 sim.0.queue_command(Command::Jump { player: PLAYER, trader: player.trader, dest });
                 pending.0 = Some(QueuedJump {
                     from: sys,
@@ -1784,6 +1852,7 @@ fn jump_input(
 
 /// Read the player trader's location from the sim into [`PlayerState`]; on arrival
 /// at a new system, reset the ship to the origin so it "warps in".
+#[allow(clippy::too_many_arguments)]
 fn sync_system(
     sim: Res<Sim>,
     mut commands: Commands,
@@ -1791,6 +1860,7 @@ fn sync_system(
     mut player: ResMut<PlayerState>,
     mut pending: ResMut<PendingJump>,
     mut fuel: ResMut<Fuel>,
+    mut notice: ResMut<Notice>,
     mut ship: Query<&mut Flight, With<PlayerShip>>,
 ) {
     let current = sim
@@ -1815,6 +1885,7 @@ fn sync_system(
             pending.0 = None;
         } else if sim.0.world().tick_count().get() > q.queued_at {
             pending.0 = None;
+            notice.set("JUMP REFUSED by the hyperspace network");
         }
     }
 
@@ -2134,6 +2205,7 @@ fn spawn_laser(commands: &mut Commands, assets: &LaserAssets, material: &Handle<
 
 /// (Re)spawn the current system's pirates as live hostiles on each jump; destroyed
 /// hostiles stay dead until you leave and return.
+#[allow(clippy::too_many_arguments)]
 fn manage_hostiles(
     mut commands: Commands,
     sim: Res<Sim>,
@@ -2142,6 +2214,7 @@ fn manage_hostiles(
     ships: Res<ShipVisuals>,
     hostiles: Query<Entity, With<Hostile>>,
     mut tribute: ResMut<Tribute>,
+    practice: Res<PracticePirates>,
 ) {
     let Some(sys) = player.system else {
         // In transit or destroyed: clear the local battle; it rebuilds on arrival.
@@ -2180,6 +2253,34 @@ fn manage_hostiles(
                 .id();
             ships.attach(&mut commands, e, p.ship);
         }
+    }
+    let reg = sim.0.world().registry();
+    let Some(ship) = reg.ship_id("core:pirate") else {
+        return;
+    };
+    let (health, handling) = ship_stats(reg, ship);
+    let nerve = ai::flee_threshold(reg.ship(ship).hull);
+    for i in 0..practice.0 {
+        // Ahead of the witchpoint, inside ENGAGE_RANGE, spread so they arrive
+        // one or two at a time. Ids from the top of the range cannot collide
+        // with sim patrol ids.
+        let angle = i as f32 * 2.4;
+        let pos = Vec3::new(angle.cos() * 1_500.0, angle.sin() * 900.0, -14_000.0 - i as f32 * 1_500.0);
+        let e = commands
+            .spawn((
+                Hostile(PatrolId(u64::MAX - i as u64)),
+                Practice,
+                Brain::default(),
+                Flight(Ship { position: pos, handling, ..default() }),
+                Combat(health),
+                Nerve(nerve),
+                FireCooldown(1.0 + i as f32 * 0.3),
+                MissileBay(8.0 + i as f32 * 1.5),
+                Transform::from_translation(pos),
+                Visibility::default(),
+            ))
+            .id();
+        ships.attach(&mut commands, e, ship);
     }
 }
 
@@ -3003,17 +3104,20 @@ fn cull_dead(
     pstate: Res<PlayerState>,
     exp: Res<ExplosionAssets>,
     cargo_assets: Res<CargoAssets>,
-    hostiles: Query<(Entity, &Combat, &Hostile, &Transform)>,
+    hostiles: Query<(Entity, &Combat, &Hostile, &Transform, Has<Practice>)>,
     allies: Query<(Entity, &Combat, &Transform), (With<Ally>, Without<Hostile>, Without<PlayerShip>)>,
     civilians: Query<(Entity, &Combat, &Transform, &Civilian), (Without<Hostile>, Without<PlayerShip>)>,
     mut player: Query<(&mut Combat, &Transform), (With<PlayerShip>, Without<Hostile>)>,
 ) {
     let commodities = sim.0.world().registry().commodity_count().max(1) as u64;
-    for (e, c, h, tf) in &hostiles {
+    for (e, c, h, tf, practice) in &hostiles {
         if !c.0.alive() {
             spawn_explosion(&mut commands, &exp, tf.translation);
             play(&mut commands, &sfx.explosion);
             commands.entity(e).despawn();
+            if practice {
+                continue;
+            }
             // The ladder counts exactly the kills the sim credits the player with
             // — the same ones that pay a bounty — so the title and the bank
             // account never disagree about what happened.
@@ -3302,6 +3406,22 @@ fn follow_camera(
     c.look_at(look, p.rotation * Vec3::Y);
 }
 
+/// Wrap each dust speck that leaves the cube around the camera to the opposite
+/// face, so the field is unbounded and every speck passes the camera.
+fn space_dust(
+    camera: Query<&Transform, (With<ChaseCamera>, Without<Dust>)>,
+    mut dust: Query<&mut Transform, With<Dust>>,
+) {
+    let Ok(cam) = camera.single() else {
+        return;
+    };
+    let size = Vec3::splat(2.0 * DUST_HALF_EXTENT);
+    for mut tf in &mut dust {
+        let rel = tf.translation - cam.translation + Vec3::splat(DUST_HALF_EXTENT);
+        tf.translation = cam.translation + rel.rem_euclid(size) - Vec3::splat(DUST_HALF_EXTENT);
+    }
+}
+
 /// Target lock and gunnery aids. `T` cycles the locked hostile (nearest first),
 /// `R` clears it. Each frame this validates the lock, paints the reticle on the
 /// locked ship, and fills [`LockInfo`] for the HUD. Lasers hit instantly, so a
@@ -3441,7 +3561,11 @@ fn update_hud(
     hostiles: Query<&Brain, With<Hostile>>,
     allies: Query<&Brain, With<Ally>>,
     mut hud: Query<&mut Text, With<Hud>>,
-) {    let Ok(mut text) = hud.single_mut() else {
+    time: Res<Time>,
+    mut notice: ResMut<Notice>,
+) {
+    notice.ttl = (notice.ttl - time.delta_secs()).max(0.0);
+    let Ok(mut text) = hud.single_mut() else {
         return;
     };
     let world = sim.0.world();
@@ -3593,9 +3717,12 @@ fn update_hud(
         if !sd.description.is_empty() {
             s += &format!("\n{}\n", sd.description);
         }
-        s += "\nJump to:\n";
+        s += &format!("\nJump to (fuel {:.1}/{:.1}):\n", pilot.fuel.0, MAX_FUEL);
         for (i, &dest) in sd.connections.iter().enumerate().take(9) {
-            s += &format!("  [{}] {}\n", i + 1, reg.system(dest).name);
+            let dist = nav::jump_distance(sd.position, reg.system(dest).position);
+            let cost = nav::jump_fuel_cost(dist);
+            let short = if nav::can_jump(pilot.fuel.0, dist) { "" } else { "   -- not enough fuel" };
+            s += &format!("  [{}] {}  {cost:.1}{short}\n", i + 1, reg.system(dest).name);
         }
         // Talk the pilot into the slot. Docking is a skill test now (REVIEW.md
         // 3.4), so the HUD names the one thing that is wrong rather than leaving
@@ -3618,6 +3745,7 @@ fn update_hud(
         s += "\nW/S throttle  J torus  I injectors  arrows roll/pitch  , . yaw  T lock  A fire  M msl  E ecm   (1-9 jump)";
         s
     };
+    let body = if notice.ttl > 0.0 { format!("{}\n\n{body}", notice.text) } else { body };
     *text = Text::new(body);
 }
 

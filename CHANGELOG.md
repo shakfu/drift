@@ -8,6 +8,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **Space dust.** 400 specks fill a 4 km cube that wraps around the camera. The starfield sits 5,000 km out and shows no parallax, so flight had no visible sense of speed.
+
+- **Jump feedback.** The jump list shows each destination's fuel cost and flags the ones the tank cannot reach. A refused jump now shows the reason on the HUD; before, `1`-`9` did nothing. `FUEL_PER_DISTANCE` drops from 0.35 to 0.25: at 0.35, Lave-Xexedi (22.4) cost more than a full 7.0 tank. `tests/jump_range.rs` checks every bundled edge against a full tank.
+
+- **`DRIFT_PIRATES=n`** spawns `n` practice pirates 14 km ahead of each witchpoint, for testing combat. The sim does not know about them, so a kill pays no bounty, drops no loot and does not count toward the rating.
+
 - **Pirates take tribute.** `D` jettisons one unit of the cheapest good in the hold (`Command::Jettison`, all-or-nothing). Each pirate pack demands `ai::cargo_demand` units, about 5-15% of the hold depending on government, as in Oolite's `behaviourRobTarget`. Once paid, `core:pirate` stops attacking, scoops the canisters, and fights back only against whoever shoots it. NPCs now remember their attacker for `ai::ATTACK_MEMORY` seconds: bolts and missiles carry their shooter, and the beam reports the player. The HUD shows the demand while a pack is on you.
 
 - **Traders fly.** Sim traders in the current system are now ships, not static scenery. The `core:trader` role flies them to the docking slot, where they leave the scene, and runs them from whoever shoots. Shooting one is a crime (`Faction::Civilian`, `Faction::is_crime`). A destroyed trader spills cargo but, like a downed navy ship, never reaches the sim. They show yellow on the scanner. Pirates do not yet prey on them.
@@ -43,6 +49,8 @@ Combat — decisions rather than rate limits (REVIEW.md items 6-7)
 - **System flavour text** (`SystemDef.description`), the last third of Elite's three-token legibility, on the HUD alongside danger, tech level and government.
 
 ### Fixed
+
+- **The navy no longer gets stuck at Orerve.** Patrols roamed only to lawless neighbours, and all of Orerve's neighbours are safe. Any navy ship that reached Orerve stayed there, and within about 600 ticks the whole fleet was parked where no pirates go. Navy ships now give safe neighbours a roaming weight of 0.1 (`NAVY_SAFE_ROAM_WEIGHT`); pirates keep 0 and stay in lawless space. Over 6,000 ticks on three seeds, Orerve now has pirates 48-67% of the time (was 0%), and Xexedi and Tionisla about 20% (were about 80%). Ambushes fell by a factor of 3 to 7.
 
 - **Sound no longer crashes the game.** Every clip in `drift_flight::sound` is a WAV, but Bevy 0.16 decodes only Vorbis by default. The first sound played panicked in `rodio` with `UnrecognizedFormat`. `drift-flight` now enables Bevy's `wav` feature.
 
